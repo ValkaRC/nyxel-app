@@ -6743,6 +6743,12 @@ def test_the_window_speaks_before_it_listens():
           "if ok:\n            time.sleep(self.SPEAK_SETTLE)" in src, "ui.py")
     check("nothing is spoken unless it needs an answer",
           src.count("self._say(") <= 8, str(src.count("self._say(")))
+    # a machine with no Arabic voice must not be asked to speak at all: SAPI on a box with
+    # no audio output can block, and a blocked speak would hold the question open for ever
+    check("no Arabic voice means no call into the speech engine",
+          "if not self.speech_ok:" in src, "ui.py")
+    check("and a spoken line is given a deadline, not waited on",
+          "worker.join(SPEAK_DEADLINE)" in src and "SPEAK_DEADLINE = 8.0" in src, "ui.py")
     check("the nothing-done line is the answer reader's own",
           "answer_mod.sentence_for(\"silence\")" in src, "ui.py")
 

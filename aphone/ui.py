@@ -658,6 +658,7 @@ class Window(QWidget):
         # the speaker and the microphone share it, and an app that hears itself say
         # «أيوة» answers its own question
         self.SPEAK_SETTLE = 0.35
+        self.SPEAK_DEADLINE = 8.0
 
         # the engine's safety question is asked in this window and nowhere else
         self.confirmer = Confirmer(self)
@@ -1194,19 +1195,44 @@ class Window(QWidget):
         text = (text or "").strip()
         if not text or self.speaker is None:
             return False
+        if not self.speech_ok:
+            # nothing to speak with: the machine has no Arabic voice, and asking SAPI
+            # anyway is how a window freezes on a machine with no audio output at all
+            self.spoken.append({"text": text, "ok": False, "at": round(time.time(), 3),
+                                "seconds": 0.0, "voice": None,
+                                "why": getattr(self.speaker, "error", "") or "no Arabic voice"})
+            return False
         started = time.time()
-        try:
-            ok = bool(self.speaker.speak(text))
-        except Exception as exc:                        # noqa: BLE001
-            ok = False
+        ok = False
+        err = ""
+        # a spoken line must never hold the window: the engine is asked in a thread of its
+        # own and given a deadline, so a hung SAPI costs the utterance and not the answer
+        said = {}
+
+        def speak():
             try:
-                self.speaker.error = f"{type(exc).__name__}: {exc}"
+                said["ok"] = bool(self.speaker.speak(text))
+            except Exception as exc:                    # noqa: BLE001
+                said["err"] = f"{type(exc).__name__}: {exc}"
+
+        worker = threading.Thread(target=speak, daemon=True)
+        worker.start()
+        worker.join(SPEAK_DEADLINE)
+        if worker.is_alive():
+            err = "the voice did not finish in time"
+        else:
+            ok = bool(said.get("ok"))
+            err = said.get("err", "")
+        if err:
+            try:
+                self.speaker.error = err
             except Exception:                           # noqa: BLE001
                 pass
         self.spoken.append({"text": text, "ok": ok,
                             "at": round(started, 3),
                             "seconds": round(time.time() - started, 3),
-                            "voice": getattr(self.speaker, "voice_name", None)})
+                            "voice": getattr(self.speaker, "voice_name", None),
+                            "why": err})
         if ok:
             time.sleep(self.SPEAK_SETTLE)
         return ok
