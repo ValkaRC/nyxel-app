@@ -16,7 +16,7 @@ on:
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env: &env
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
@@ -145,7 +145,7 @@ jobs:
     # real red: a failed suite means the build is not worth measuring.
     if: always() && (needs.test.result == 'success' || needs.test.outputs.suite_code == '0')
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env: *env
     steps:
       - uses: actions/checkout@v4

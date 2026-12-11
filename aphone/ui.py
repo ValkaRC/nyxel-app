@@ -1240,7 +1240,7 @@ class Window(QWidget):
 
         worker = threading.Thread(target=speak, daemon=True)
         worker.start()
-        worker.join(SPEAK_DEADLINE)
+        worker.join(self.SPEAK_DEADLINE)
         if worker.is_alive():
             err = "the voice did not finish in time"
         else:

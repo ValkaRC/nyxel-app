@@ -6748,7 +6748,13 @@ def test_the_window_speaks_before_it_listens():
     check("no Arabic voice means no call into the speech engine",
           "if not self.speech_ok:" in src, "ui.py")
     check("and a spoken line is given a deadline, not waited on",
-          "worker.join(SPEAK_DEADLINE)" in src and "SPEAK_DEADLINE = 8.0" in src, "ui.py")
+          "worker.join(self.SPEAK_DEADLINE)" in src and "self.SPEAK_DEADLINE = 8.0" in src,
+          "ui.py")
+    # the deadline was written as a bare name once, which raised NameError inside _say on
+    # every question, so no dialog ever appeared. A bare global in that function is the bug.
+    body = src[src.index("    def _say(self, text: str)"):src.index("    @staticmethod")]
+    check("the speak deadline is read from the window, never as a bare name",
+          "SPEAK_DEADLINE" not in body.replace("self.SPEAK_DEADLINE", ""), "ui.py")
     check("the nothing-done line is the answer reader's own",
           "answer_mod.sentence_for(\"silence\")" in src, "ui.py")
 
