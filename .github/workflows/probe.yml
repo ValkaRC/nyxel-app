@@ -1,0 +1,44 @@
+name: probe (the guard proof, from source)
+# a diagnostic only: the same guard proof the build runs, from the source tree instead of
+# the frozen exe, so a failure prints where it happens instead of being lost with a job
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: "1"
+      APHONE_IGNORE_SIGINT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install "vendor/ar_eg_voice-1.0.9-py3-none-any.whl[enrol]"
+      - name: the guard proof, from source, with its output
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:NYXEL_NO_GENERAL_ASR = '1'
+          python run_aphone.py guard-proof probe-guard
+          "guard exit $LASTEXITCODE"
+          Get-Content probe-guard\guard-proof.json -Raw -ErrorAction SilentlyContinue
+      - name: the window proof, from source
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:NYXEL_NO_GENERAL_ASR = '1'
+          python run_aphone.py window-proof probe-window
+          "window exit $LASTEXITCODE"
+          Get-Content probe-window\window-proof.json -Raw -ErrorAction SilentlyContinue
