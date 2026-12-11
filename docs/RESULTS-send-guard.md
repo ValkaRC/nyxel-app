@@ -637,3 +637,24 @@ text without an encoding.
 This is the third defect in this build found by running it rather than reading it, and the
 same shape as the other two: it worked everywhere the file was read on Linux and died on
 the machine it was built for.
+
+## Why the window is now run offscreen, not just read
+
+Two defects reached a build that the user was holding, and neither could be seen without
+pressing the button.
+
+The first: the wheel hands back an action as `('send_message', 'contact', 'ساره')`, and the
+window did `dict()` on whatever came second, which raises `ValueError: dictionary update
+sequence element #0 has length 7`. That exception lived inside the slot that answers the
+microphone, so the window update aborted, no question was ever asked, and the label stayed
+on «بسمعك…». The second: `_say` called `worker.join(SPEAK_DEADLINE)` while the value lives on
+the window as `self.SPEAK_DEADLINE`, so every ask raised `NameError` before it could show its
+dialog. On his machine both showed up as the same symptom, a question that flashed and
+vanished.
+
+Every proof that read the source passed. Every proof that pressed the button failed. That is
+the whole argument for the harness: Qt offscreen, the real window, the real recogniser, the
+real ask, driven from the same code the build ships, run before a build is spent. It found
+both of these in minutes once it existed, and it is why the guard proof's own checks were
+rewritten to ask the window what it did (no step ran) rather than asking the decoder what it
+thought of the sentence.

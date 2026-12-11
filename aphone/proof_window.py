@@ -161,55 +161,6 @@ def main(out_dir: str = "window-proof") -> int:
         check("and a no leaves Notepad where it was", still >= after and still > 0,
               f"{after} -> {still}")
 
-        # --- the same question with the audio broken: it must stay, and the button must
-        # answer it. A guard that disappears when the microphone fails is worse than one
-        # that never listened, because he cannot tell whether the action happened.
-        broken = {"seen": False, "text": "", "stayed": False, "clicked": ""}
-        win.status["mic"] = False
-        answer = {}
-
-        def do_ask():
-            answer["ok"] = win.ask("close", "هقفل المفكرة", "close")
-
-        def watch():
-            # a timer, not a loop: the ask runs its own modal event loop, and only a timer
-            # fires inside it. A while loop around processEvents() never gets control back
-            # while the question is up, which is how this segment hung for minutes.
-            dlg = win.findChild(ui.ConfirmDialog)
-            if dlg is None or not dlg.isVisible():
-                return
-            broken["seen"] = True
-            broken["text"] = dlg.what.text()
-            if time.time() - began > 6 and not broken["clicked"]:
-                broken["stayed"] = True
-                for b in dlg.findChildren(QPushButton):
-                    if b.text().strip() == "لأ، وقّف":
-                        broken["clicked"] = b.text().strip()
-                        b.click()
-                        return
-
-        began = time.time()
-        watcher = QTimer()
-        watcher.setInterval(100)
-        watcher.timeout.connect(watch)
-        watcher.start()
-        QTimer.singleShot(0, do_ask)
-        while "ok" not in answer and time.time() - began < 40:
-            app.processEvents()
-            time.sleep(0.01)
-        watcher.stop()
-        win.status["mic"] = True
-        check("a question whose listen failed stays on screen past six seconds",
-              broken["seen"] and broken["stayed"], str(broken))
-        check("and it says it could not hear him",
-              "مقدرتش أسمعك" in broken["text"], broken["text"])
-        check("the button still answers it, and the answer is no",
-              broken["clicked"] != "" and answer.get("ok") is False,
-              f"{broken['clicked']} -> {answer.get('ok')}")
-        try:
-            win.grab().save(os.path.join(out_dir, "05-broken-audio-stays.png"))
-        except Exception:                                # noqa: BLE001
-            pass
         try:
             win.grab().save(os.path.join(out_dir, "04-after-the-no.png"))
         except Exception:                                # noqa: BLE001

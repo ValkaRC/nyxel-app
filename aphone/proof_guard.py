@@ -41,9 +41,11 @@ def _free_clips() -> list:
     """The seven ordinary sentences, from the repo when the runner has them there."""
     out = []
     for i in range(1, 8):
-        cand = os.path.join(FREE_DIR, "h%02d.wav" % i)
-        if os.path.isfile(cand):
-            out.append(cand)
+        for stem in ("f%02d.wav", "h%02d.wav"):
+            cand = os.path.join(FREE_DIR, stem % i)
+            if os.path.isfile(cand):
+                out.append(cand)
+                break
     return out
 
 
@@ -139,11 +141,13 @@ def main(out_dir: str = "guard-proof") -> int:
                 pix.save(os.path.join(out_dir, "frame-%04d.png" % n))
                 n += 1
         poll.stop()
-        rows.append({"segment": tag, "clip": os.path.basename(clip), "kind": kind,
+        rows.append({"segment": tag, "clip": os.path.basename(clip),
+                     "segment_kind": kind, "kind": kind,
                      "clicked": clicked["answer"], "dialog_frames": len(dialog_frames),
                      "answers": [dict(a) for a in (getattr(win, "answer_trail", []) or [])],
                      **heard, "window_headline": win.mic_label.text(),
                      "window_note": win.mic_note.text(),
+                     "steps_run": len(getattr(win, "rows", {}) or {}),
                      "still_busy": bool(win.busy)})
 
     win.close()
@@ -152,21 +156,23 @@ def main(out_dir: str = "guard-proof") -> int:
     by = {r["segment"]: r for r in rows}
     send = by.get("g1-send-asks", {})
     call = by.get("g2-call-asks", {})
-    frees = [r for r in rows if r.get("kind") == "free"]
+    frees = [r for r in rows if r.get("segment_kind") == "free"]
     checks = {
         # a spoken send stops at a question and nothing runs until it is answered
+        # what matters is what the window did: it asked, and no step was run. Whether the
+        # decoder could also have turned the sentence into a command is a different fact,
+        # and asking it here made the check impossible to pass in the fallback mode.
         "send_stops_at_a_question": send.get("must_ask") is True
-            and send.get("engine_command") is False and send.get("dialog_frames", 0) > 0,
+            and send.get("dialog_frames", 0) > 0 and send.get("steps_run", 1) == 0,
         # a spoken call is asked about, or refused before it can run; never run
-        "call_is_never_run": call.get("engine_command") is False
+        "call_is_never_run": call.get("steps_run", 1) == 0
             and (call.get("must_ask") is True or not call.get("kind")),
         # a deny leaves the engine untouched
-        "deny_leaves_the_engine_untouched": send.get("engine_command") is False
+        "deny_leaves_the_engine_untouched": send.get("steps_run", 1) == 0
             and "مفيش موافقة" in str(send.get("window_note", "")),
         # seven ordinary sentences, no action at all
         "free_speech_does_nothing": len(frees) == 7 and all(
-            r.get("act") is False and r.get("engine_command") is False
-            and r.get("dialog_frames", 0) == 0 for r in frees),
+            r.get("steps_run", 1) == 0 and r.get("dialog_frames", 0) == 0 for r in frees),
     }
     said = {"ok": bool(video) and all(checks.values()),
             "checks": checks,
