@@ -1522,12 +1522,12 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("guard-proof", help="the guard alone, in this machine's voice mode")
     p.add_argument("out", nargs="?", default="guard-proof")
+    p.set_defaults(func=cmd_guard_proof)
 
     p = sub.add_parser("window-proof",
                        help="the window with no planner: it opens, acts, downloads nothing")
     p.add_argument("out", nargs="?", default="window-proof")
     p.set_defaults(func=cmd_window_proof)
-    p.set_defaults(func=cmd_guard_proof)
 
     p = sub.add_parser("voice-proof", help="the recorded proof: his clips, the real window")
     p.add_argument("out", nargs="?", default="voice-proof")

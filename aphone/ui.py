@@ -604,18 +604,39 @@ class WhichDialog(QDialog):
 
 
 
-def _build_speaker():
-    """The one voice out this window speaks through, or None if the module is absent.
+_SPEAKER = {"made": False, "speaker": None}
 
-    Building it costs nothing: the SAPI engine is opened on the first question, so a
-    machine with no Arabic voice pays for that only when it is actually asked something.
+
+def _build_speaker():
+    """The one voice out this process speaks through, or None if the module is absent.
+
+    One per process, not one per window: opening SAPI is not free, and a proof that builds
+    a window per segment opened it eleven times and stalled on the seventh. A window that
+    never asks anything never touches it.
     """
+    if _SPEAKER["made"]:
+        return _SPEAKER["speaker"]
+    _SPEAKER["made"] = True
     try:
         from .voice import Speaker
 
-        return Speaker()
+        _SPEAKER["speaker"] = Speaker()
     except Exception:                                   # noqa: BLE001
-        return None
+        _SPEAKER["speaker"] = None
+    return _SPEAKER["speaker"]
+
+
+def _speech_ok(speaker) -> bool:
+    """Whether this machine can actually speak, asked once per process."""
+    if speaker is None:
+        return False
+    if _SPEAKER.get("ok") is not None:
+        return bool(_SPEAKER["ok"])
+    try:
+        _SPEAKER["ok"] = bool(speaker.available)
+    except Exception:                                   # noqa: BLE001
+        _SPEAKER["ok"] = False
+    return bool(_SPEAKER["ok"])
 
 
 # ------------------------------------------------------------------ the window
@@ -650,10 +671,10 @@ class Window(QWidget):
         # kept so a proof can read back what was spoken, in order, with its times
         self.speaker = speaker if speaker is not None else _build_speaker()
         self.spoken: list = []
-        try:
-            self.speech_ok = bool(self.speaker is not None and self.speaker.available)
-        except Exception:                               # noqa: BLE001
-            self.speech_ok = False
+        # asked once per process, whatever the number of windows: the first window pays
+        # for the probe, the rest read the answer, and a machine with no Arabic voice is
+        # told once instead of eleven times
+        self.speech_ok = _speech_ok(self.speaker)
         # the room has to go quiet between a spoken line and the microphone opening:
         # the speaker and the microphone share it, and an app that hears itself say
         # «أيوة» answers its own question
@@ -859,6 +880,8 @@ class Window(QWidget):
         lines = []
         if not st.get("model"):
             lines.append("الموديل مش متسطّب: الأوامر المباشرة شغالة، والباقي محتاج الموديل.")
+        if self.speech_ok is None:
+            self.speech_ok = _speech_ok(self.speaker)
         if not self.speech_ok:
             # said once, where he is about to type, in his language: without an Arabic
             # voice the app asks on screen and stays silent, and that must not look like

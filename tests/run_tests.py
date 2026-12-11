@@ -6842,6 +6842,51 @@ def test_a_broken_microphone_keeps_the_question_open():
     check("the shipped ask deadline is a minute", "answer_deadline = 60.0" in src, "ui.py")
 
 
+
+def test_every_proof_command_has_its_own_function():
+    print("cli: every subcommand carries the function it names")
+    import argparse
+
+    import aphone.cli as cli
+
+    seen = {}
+    real = argparse.ArgumentParser.parse_args
+
+    def grab(self, *a, **k):
+        seen["parser"] = self
+        raise SystemExit(0)
+
+    argparse.ArgumentParser.parse_args = grab
+    try:
+        try:
+            cli.main([])
+        except SystemExit:
+            pass
+    finally:
+        argparse.ArgumentParser.parse_args = real
+    ap = seen.get("parser")
+    check("the parser was built", ap is not None)
+    if ap is None:
+        return
+    subs = [a for a in ap._actions if isinstance(a, argparse._SubParsersAction)]
+    check("it has subcommands", bool(subs))
+    if not subs:
+        return
+    choices = subs[0].choices
+    # the defect this exists for: a second add_parser() written between a parser's own
+    # add_argument() and its set_defaults(), which left guard-proof with no function at all
+    # and gave window-proof the guard's. It cost a twenty-five minute build to find.
+    missing = [n for n, sp in choices.items()
+               if sp.get_default("func") is None and n not in ("", )]
+    check("every subcommand has a function", not missing, str(missing[:6]))
+    for name, want in (("guard-proof", "cmd_guard_proof"),
+                       ("window-proof", "cmd_window_proof"),
+                       ("voice-proof", "cmd_voice_proof")):
+        fn = choices.get(name).get_default("func") if choices.get(name) else None
+        check("%s runs %s" % (name, want),
+              getattr(fn, "__name__", "") == want, getattr(fn, "__name__", str(fn)))
+
+
 def main():
     # The Windows runner delivers stray console interrupts that land on whatever
     # bytecode is running: seen at Thread.start() and, on run 48501332070, inside a
@@ -6905,6 +6950,7 @@ def main():
     T(test_the_no_planner_proof_and_the_window_launcher_agree)
     T(test_the_voice_model_is_found_where_the_sheet_puts_it)
     T(test_a_broken_microphone_keeps_the_question_open)
+    T(test_every_proof_command_has_its_own_function)
     T(test_save_dialog_is_found_by_its_class)
     T(test_save_dialog_that_will_not_take_the_path)
     T(test_close_heard_as_open_never_acts_silently)
