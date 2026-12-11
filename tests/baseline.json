@@ -1,0 +1,9 @@
+{
+  "windows_run": {
+    "gen_tok_per_s": 23.9,
+    "prompt_tok_per_s": 82.63,
+    "model_calls": 3,
+    "fallbacks": 0,
+    "decision_ms": [7500, 7330, 6970]
+  }
+}

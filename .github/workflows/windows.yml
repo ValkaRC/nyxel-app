@@ -1,0 +1,541 @@
+name: windows (nyxel)
+
+# The one surface we cannot check from the build machine: Windows itself.
+# Everything here runs on a real windows-latest runner: the UIA tree mapping, the
+# frozen build, and the program booting after freezing.
+#
+# Two jobs on purpose. The suite and the artifact are different questions, and a
+# harness that reports a phantom exit code must not be able to take the artifact
+# reading down with it: the artifact job starts when the suite job succeeded, and
+# also when the suite job was marked failed but the harness itself said zero.
+on:
+  # Deliberate runs only. A push no longer spends the account's minutes, and a
+  # failing run is something we asked for and are reading, not a surprise.
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: &env
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: "1"
+      # The runner's console delivers stray interrupts (Thread.start(), and a
+      # dataclass definition on run 48501332070). They are the machine, not the code.
+      APHONE_IGNORE_SIGINT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: What machine is this
+        run: |
+          python -c "import platform,sys;print(platform.platform());print(sys.version)"
+
+      - name: Compile every module
+        run: python -m compileall -q aphone
+
+      - name: The full test suite, on Windows
+        # This is the step that matters. The UIA driver, the tree mapping, the
+        # clipboard-free typing and the .bat launchers are exercised for real
+        # here; nowhere else in this project can they be.
+        # The harness's own exit code is recorded before anything decides the job,
+        # so a phantom failure after the verdict is visible as exactly that.
+        id: suite
+        # The harness writes its own verdict to suite-code.txt, and the verdict step
+        # below is what decides the job. This step is allowed to fail, because on this
+        # runner pwsh has twice been killed by a stray console interrupt after the
+        # harness printed "harness exit code: 0", which turned a green suite red.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # GitHub's pwsh wrapper sets $ErrorActionPreference = 'stop', and pwsh
+          # turns a native command's stderr into error records: one Python
+          # DeprecationWarning on stderr then fails the step even though the
+          # harness exited 0. That was the phantom. Keep stderr as output.
+          $ErrorActionPreference = 'Continue'
+          # pwsh 7.4 turns a native command's non-zero exit into a terminating
+          # error; we want the code, not the drama.
+          $PSNativeCommandUseErrorActionPreference = $false
+          # This runner delivers stray console interrupts - that is why the suite
+          # ignores SIGINT (APHONE_IGNORE_SIGINT). The suite survives them; pwsh does
+          # not, which is what killed this step after the harness had already printed
+          # its verdict. Treating ctrl+c as input takes the signal out of pwsh's hands.
+          [Console]::TreatControlCAsInput = $true
+          # Plain command, warnings suppressed at the source: the only thing that ever
+          # wrote to stderr was a Pillow deprecation, and that is gone. Start-Process
+          # with redirected streams produced a step that died with no output at all,
+          # so this is back to the shape that printed everything.
+          python -u -W ignore::DeprecationWarning tests/run_tests.py
+          $code = $LASTEXITCODE
+          "$code" | Out-File -FilePath suite-code.txt -Encoding utf8
+          "code=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "the harness exited $code"
+          # the step's status is the harness's verdict, and nothing else's
+          exit $code
+
+      - name: The suite's own verdict
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path suite-code.txt) {
+            $code = (Get-Content suite-code.txt | Select-Object -First 1).Trim()
+            "suite-code.txt: $code"
+            if ($code -ne '0') { "the suite failed: exit $code"; exit 1 }
+          }
+          else {
+            "suite-code.txt: missing, the harness never wrote its verdict"
+            exit 1
+          }
+
+      - name: The lab, on Windows
+        # Same runner as the suite, same stray console interrupt: this step died in
+        # tkinter with a KeyboardInterrupt after the tests themselves had passed. The
+        # protections are the suite's, and the verdict is the lab's own report file, not
+        # this shell's exit code.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          APHONE_IGNORE_SIGINT: "1"
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          [Console]::TreatControlCAsInput = $true
+          python -u -W ignore::DeprecationWarning run_aphone.py lab
+          "the lab exited $LASTEXITCODE"
+
+      - name: The lab's own verdict
+        if: always()
+        shell: pwsh
+        run: |
+          $f = Get-ChildItem logs/lab-*/lab-report.json -ErrorAction SilentlyContinue |
+               Sort-Object LastWriteTime | Select-Object -Last 1
+          if (-not $f) { "no lab report was written"; exit 1 }
+          $r = Get-Content $f.FullName -Raw | ConvertFrom-Json
+          "lab report: $($f.FullName) ok=$($r.ok)"
+          foreach ($l in $r.layers) { "  $($l.name): $($l.passed)/$($l.checks) failed=$($l.failed)" }
+          if (-not $r.ok) { "the lab did not pass"; exit 1 }
+
+      - name: Hardware probe
+        run: python run_aphone.py doctor
+
+      - name: Keep the test and lab logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ github.sha }}
+          path: |
+            logs/
+            suite-out.txt
+            suite-stderr.txt
+          if-no-files-found: ignore
+
+  artifact:
+    needs: test
+    # Success, or a suite that said zero and was still marked failed. Never on a
+    # real red: a failed suite means the build is not worth measuring.
+    if: always() && (needs.test.result == 'success' || needs.test.outputs.suite_code == '0')
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: *env
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+          # the recogniser's runtime, installed before the freeze so PyInstaller can put it
+          # in the build. torch and transformers are not here on purpose: they are for
+          # training and conversion, not inference, and they are installed later only to
+          # fetch the checkpoint.
+          python -m pip install ctranslate2 "faster-whisper==1.2.1" huggingface_hub av
+          # the voice wheel carries the grammar and the mirror rule the window asks with.
+          # It has to be in before the freeze for the same reason as the rest: a frozen
+          # build that cannot import it refuses every sentence it hears.
+          python -m pip install "vendor/ar_eg_voice-1.0.9-py3-none-any.whl[enrol]"
+
+      - name: Freeze the backend with PyInstaller
+        run: python -m PyInstaller packaging/aphone.spec --noconfirm
+
+      - name: Put the launchers next to the exe
+        shell: pwsh
+        run: |
+          Copy-Item packaging\*.bat dist\nyxel\
+          Copy-Item packaging\اقرا-الأول.txt dist\nyxel\
+          Get-ChildItem dist\nyxel | Select-Object Name, Length
+
+      - name: Pictures of the window, from the frozen exe
+        # The window photographs itself: real orders typed into the real field,
+        # run through the same engine. Offscreen so a runner with no desktop can
+        # still produce them; if the offscreen plugin is missing this step is
+        # skipped rather than failing the build.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          dist\nyxel\nyxel.exe ui --shots dist\nyxel\ui-shots
+          "ui exit $LASTEXITCODE"
+          Get-ChildItem dist\nyxel\ui-shots -ErrorAction SilentlyContinue |
+            Select-Object Name, Length
+
+      - name: Install the voice, and prove it before any picture
+        # a picture of a stand-in proves nothing about a voice: the wheel has to import and
+        # answer the check clip first, and a failure here is the report
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install "vendor/ar_eg_voice-1.0.9-py3-none-any.whl[enrol]"
+          if ($LASTEXITCODE -ne 0) { throw "the voice wheel did not install" }
+          python -c "from ar_eg_voice import paths; from ar_eg_voice.runtime import CommandRunner; from ar_eg_voice.enrolment import PROMPTS, HELD_OUT; r = CommandRunner(paths.model_path(), '', backend='onnx'); print(r.listen(r'test_wavs\check\c01.wav', list(PROMPTS) + list(HELD_OUT)))"
+          if ($LASTEXITCODE -ne 0) { throw "the voice client did not import or did not answer the check clip" }
+
+      - name: Pictures of the enrolment flow
+        # with the wheel installed the four calls are the real client; the note beside the
+        # pictures says which one answered, and this step refuses a stand-in
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          python enrol_shots.py dist\nyxel\enrol-shots --wavs test_wavs
+          "enrol shots exit $LASTEXITCODE"
+          "checkpoint: $(Test-Path models\win_base.pt)  vocab beside it: $(Test-Path models\vocab.json)"
+          Get-ChildItem dist\nyxel\enrol-shots -ErrorAction SilentlyContinue | Select-Object Name, Length
+          $note = 'dist\nyxel\enrol-shots\enrol-shots.json'
+          if (-not (Test-Path $note)) { throw "the enrolment run left no note, so nothing says who answered" }
+          $said = Get-Content $note -Raw | ConvertFrom-Json
+          "score_source: $($said.score_source)"
+          if ($said.score_source -eq 'real client, wav folder') {
+            "the voice was measured with the real client"
+          } elseif ($said.score_source -eq 'not measured') {
+            Write-Host "::warning::NO VOICE FOLDER - NOTHING WAS MEASURED: $($said.why) | state: $($said.voice_state)"
+          } else {
+            throw "the enrolment ran on $($said.score_source): $($said.why)"
+          }
+
+      - name: Closing a program, by its process
+        # closing is the one action that can lose work, so it is proved on the machine
+        # rather than argued from the tests: open it, close it, and check it is gone
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          python packaging\prove_close.py
+          "close exit $LASTEXITCODE"
+
+      - name: The microphone, from a clip, through the real client
+        # the runner has no microphone, so the audio is a wav; the button, the client
+        # and the engine are the real ones, and the three verdicts are checked
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          python packaging\prove_mic.py dist\nyxel\mic-proof
+          "mic proof exit $LASTEXITCODE"
+          Get-Content dist\nyxel\mic-proof\mic-proof.json -Raw -ErrorAction SilentlyContinue
+
+      - name: The confirmation, answered in the window
+        # the engine asks before it closes a program; this presses the button that says
+        # yes and checks Notepad is gone, then presses the one that says no and checks
+        # it is still there. A confirmation nobody can answer is not a confirmation.
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          python packaging\prove_confirm.py dist\nyxel\confirm-proof
+          "confirm proof exit $LASTEXITCODE"
+          Get-Content dist\nyxel\confirm-proof\confirm-proof.json -Raw -ErrorAction SilentlyContinue
+
+      - name: His voice, the real recogniser, a real program, recorded
+        # the dialectal whisper, behind the same one method the closed client answers,
+        # driving Notepad through the real window: one command that works, one that is
+        # not a command, and a close that asks and gets a no. The voice is his; the
+        # machine is this one, and the video's captions say so.
+        if: always()
+        # no continue-on-error: a proof that cannot fail the run is not a proof
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:PYTHONIOENCODING = 'utf-8'
+          python -m pip install --quiet transformers torch pillow
+          python packaging\fetch_asr_model.py
+          $env:NYXEL_ASR_DIR = 'models/whisper-small-arabic-dialectal-v2-ct2-int8'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          dist\nyxel\nyxel.exe voice-proof dist\nyxel\voice-proof
+          "voice proof exit $LASTEXITCODE"
+          Get-Content dist\nyxel\voice-proof\voice-proof.json -Raw -ErrorAction SilentlyContinue
+
+      - name: The guard, in this build's own voice mode
+        # the eleven-segment proof is about the general recogniser with the checkpoint. This
+        # one runs with whatever recogniser the build falls back to - the wheel's
+        # closed-vocabulary decoder when the folder is absent - and checks only the claims
+        # that do not depend on which decoder is listening: a send stops at a question and
+        # nothing runs until answered, a call is never run, a deny leaves the engine
+        # untouched, and seven ordinary sentences do nothing at all.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:PYTHONIOENCODING = 'utf-8'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          Remove-Item Env:NYXEL_ASR_DIR -ErrorAction SilentlyContinue
+          # and the default lookup would now find models\\whisper-... on its own, so the
+          # fallback is asked for by name
+          $env:NYXEL_NO_GENERAL_ASR = '1'
+          dist\nyxel\nyxel.exe guard-proof dist\nyxel\guard-proof
+          "guard proof exit $LASTEXITCODE"
+          Get-Content dist\nyxel\guard-proof\guard-proof.json -Raw -ErrorAction SilentlyContinue
+
+      - name: An Arabic voice on the runner, if Windows will give it one
+        # best effort, and it says which it got: a real SAPI voice makes the speech proof
+        # real audio, and a Server image usually refuses the speech capability. Either way
+        # the proof below runs and reports what this machine can actually do.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try {
+            Add-WindowsCapability -Online -Name Language.Speech~~~ar-EG~0.0.1.0 -ErrorAction Stop |
+              Out-Null
+            "speech capability: added"
+          } catch {
+            "speech capability: could not be added: $($_.Exception.Message)"
+          }
+          Get-WindowsCapability -Online -Name Language.Speech* -ErrorAction SilentlyContinue |
+            Select-Object Name, State | Format-Table -AutoSize
+          $env:PYTHONIOENCODING = 'utf-8'
+          dist\nyxel\nyxel.exe voice
+
+      - name: The window with no planner, and nothing downloaded
+        # the first double-click used to install gigabytes. This is the same window with no
+        # .gguf anywhere in the build: it opens, it types an order that opens Notepad, it
+        # hears a close and asks, the no leaves Notepad alone, and no model file appears and
+        # no connection is opened. A build that needs a planner to open fails here.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:PYTHONIOENCODING = 'utf-8'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          Remove-Item Env:NYXEL_ASR_DIR -ErrorAction SilentlyContinue
+          # and the default lookup would now find models\\whisper-... on its own, so the
+          # fallback is asked for by name
+          $env:NYXEL_NO_GENERAL_ASR = '1'
+          Get-ChildItem dist\nyxel\models -ErrorAction SilentlyContinue | Select-Object Name, Length
+          dist\nyxel\nyxel.exe window-proof dist\nyxel\window-proof
+          $code = $LASTEXITCODE
+          "window proof exit $code"
+          Get-Content dist\nyxel\window-proof\window-proof.json -Raw -ErrorAction SilentlyContinue
+          if ($code -ne 0) { exit $code }
+
+      - name: PORTING.md's five questions, answered on Windows
+        # a measurement of the device layer, not a gate: each question is answered with
+        # what happened or with "could not answer here" and why
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $env:PYTHONIOENCODING = 'utf-8'
+          python packaging\probe_windows.py dist\nyxel\win-probe
+          "win probe exit $LASTEXITCODE"
+          Get-Content dist\nyxel\win-probe\win-probe.json -Raw -ErrorAction SilentlyContinue
+
+      - name: The window on a real desktop
+        # offscreen proves the layout; this proves the Arabic shaping on Windows itself
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          $p = Start-Process -FilePath 'dist\nyxel\nyxel.exe' -ArgumentList 'ui' -PassThru
+          Start-Sleep -Seconds 12
+          python packaging\grab_window.py dist\nyxel\ui-desktop.png
+          "grab exit $LASTEXITCODE"
+          try { $p.CloseMainWindow() | Out-Null } catch {}
+          Start-Sleep -Seconds 3
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; "the window had to be closed by force" }
+          else { "ui exit $($p.ExitCode)" }
+          Get-ChildItem dist\nyxel\ui-desktop.png -ErrorAction SilentlyContinue | Select-Object Name, Length
+
+      - name: How big is the build
+        # a partial artifact reading beats none: if the exe exists, measure it
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $size = (Get-ChildItem dist\nyxel -Recurse -File | Measure-Object Length -Sum).Sum
+          "dist\nyxel total: {0:N1} MB" -f ($size / 1MB)
+          Get-ChildItem dist\nyxel -File | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: The frozen program answers for itself, and what it costs
+        # A build that freezes but will not start is the classic Windows failure.
+        # These are the numbers the user feels on his own laptop: how long before
+        # it says anything, and how much memory it takes to do it.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          [Console]::TreatControlCAsInput = $true
+          python packaging\measure_frozen.py dist\nyxel\nyxel.exe doctor selftest
+          if ($LASTEXITCODE -ne 0) { throw "the frozen build failed its own checks" }
+
+      - name: The selftest zip, wherever selftest put it
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          # selftest writes to the Desktop on purpose: that is where he looks for it.
+          # Collect it into the build folder the artifact upload keeps.
+          $zips = Get-ChildItem -Path ., $env:USERPROFILE\Desktop -Filter 'aphone-selftest-*.zip' -Recurse -ErrorAction SilentlyContinue |
+                  Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-30) -and
+                                 $_.FullName -notmatch '\\speech\\' -and
+                                 $_.FullName -notmatch '\\selftest\\' }
+          if (-not $zips) { "note: selftest wrote no zip anywhere in the tree"; exit 0 }
+          New-Item -ItemType Directory -Force -Path dist\nyxel\selftest | Out-Null
+          foreach ($z in $zips) {
+            try {
+              $a = [System.IO.Compression.ZipFile]::OpenRead($z.FullName)
+              "zip $($z.FullName): $([math]::Round($z.Length/1KB)) KB, $($a.Entries.Count) entries, opens"
+              "  entries: $((($a.Entries | ForEach-Object { $_.FullName }) -join ', '))"
+              $a.Dispose()
+              Copy-Item $z.FullName -Destination "dist\nyxel\selftest\$($z.Name)" -Force
+            } catch { "zip $($z.FullName) does not open: $($_.Exception.Message)" }
+          }
+
+      - name: What the collected zip says about typing
+        if: always() && hashFiles('dist/nyxel/selftest/*.zip') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Get-ChildItem dist\nyxel\selftest\aphone-selftest-*.zip | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          "collected $($zip.Name): $([math]::Round($zip.Length/1KB)) KB"
+          $a = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          $e = $a.Entries | Where-Object { $_.FullName -like '*report.json' } | Select-Object -First 1
+          if (-not $e) { "the zip holds no report.json"; $a.Dispose(); exit 0 }
+          $sr = New-Object System.IO.StreamReader($e.Open())
+          $report = $sr.ReadToEnd() | ConvertFrom-Json
+          $sr.Close()
+          $a.Dispose()
+          "uia.typing_path: $($report.'uia.typing_path' | ConvertTo-Json -Compress -Depth 6)"
+          "uia.arabic_landed: $($report.'uia.arabic_landed' | ConvertTo-Json -Compress -Depth 6)"
+          "uia.element_count: $($report.'uia.element_count' | ConvertTo-Json -Compress -Depth 6)"
+          if (-not $report.'uia.arabic_landed'.ok) { "arabic did not land: $($report.'uia.arabic_landed'.note)" }
+
+      - name: The launcher next to the exe
+        # The launchers are what he actually double-clicks, so one of them runs here.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $bat = Get-ChildItem dist\nyxel\*.bat | Where-Object { (Get-Content $_.FullName -Raw) -match 'selftest' } | Select-Object -First 1
+          if (-not $bat) { throw "no selftest launcher was copied next to the exe" }
+          "running $($bat.Name)"
+          cmd /c "`"$($bat.FullName)`" < nul"
+          if ($LASTEXITCODE -ne 0) { throw "the launcher failed with $LASTEXITCODE" }
+          $zip = Get-ChildItem dist\nyxel\*.zip, $env:USERPROFILE\Desktop\*.zip -ErrorAction SilentlyContinue |
+                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($zip) { "the launcher's selftest zip: $($zip.FullName) ($([math]::Round($zip.Length/1KB)) KB)" }
+          else { "note: the launcher's selftest wrote no zip anywhere" }
+
+      - name: What this machine can open by name
+        # the count is measured, not claimed: every Start Menu program, resolved to its target
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          dist\nyxel\nyxel.exe apps --list --json | Out-File -Encoding utf8 dist\nyxel\apps.json
+          "apps exit $LASTEXITCODE"
+          $a = Get-Content dist\nyxel\apps.json -Raw | ConvertFrom-Json
+          "programs found: $($a.count)"
+          $a.programs | ForEach-Object { "  $($_.name)  ->  $($_.program)" }
+          "built in: $($a.builtins -join ' | ')"
+          $lines = foreach ($q in @('الحاسبة','الرسام','المفكرة','الملفات','الإعدادات','إدارة المهام','موجه الأوامر','كروم','وورد','اكسل','كود','تليجرام','برنامج مش موجود خالص')) {
+            $j = dist\nyxel\nyxel.exe apps --query $q | Out-String
+            "--- $q`n$j"
+          }
+          $lines | Out-File -Encoding utf8 dist\nyxel\apps-queries.txt
+          Get-Content dist\nyxel\apps-queries.txt -Raw
+
+      - name: The answer model, inside the frozen build
+        # the proof runs from source because the recogniser is installed next to it, not
+        # frozen into the exe. The model itself has to be in the exe, or the packaged
+        # build would be worse than the proof: it could only read the closed word list.
+        # So the packaged copy is asked the same question the source tree was asked.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dist\nyxel\nyxel.exe answers test_wavs\answers\close_yes_v1.wav test_wavs\answers\no.wav test_wavs\answers\yes_bare.wav
+          if ($LASTEXITCODE -ne 0) { throw "the frozen build does not have its answer model" }
+          $mb = [math]::Round((Get-ChildItem dist\nyxel -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          "dist size: $mb MB"
+          foreach ($d in @('_internal\ctranslate2','_internal\faster_whisper','_internal\tokenizers','_internal\av','_internal\av.libs','_internal\huggingface_hub','_internal\hf_xet','_internal\numpy','_internal\numpy.libs','_internal\aphone\models\answers','_internal\PySide6','_internal\vosk','_internal\tkinter')) {
+            $p = Join-Path 'dist\nyxel' $d
+            if (Test-Path $p) {
+              $s = [math]::Round((Get-ChildItem $p -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+              "  $d : $s MB"
+            } else { "  $d : absent" }
+          }
+          $m = 'models\whisper-small-arabic-dialectal-v2-ct2-int8'
+          if (Test-Path $m) {
+            $s = [math]::Round((Get-ChildItem $m -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+            "  checkpoint : $s MB (downloaded separately)"
+          }
+
+      - name: The demonstration, recorded from the frozen exe
+        # the recording has to be of the program he holds, not of the harness
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try { [Console]::TreatControlCAsInput = $true } catch {}
+          dist\nyxel\nyxel.exe demo --out dist\nyxel\demo
+          "demo exit $LASTEXITCODE"
+          Get-ChildItem dist\nyxel\demo -ErrorAction SilentlyContinue | Select-Object Name, Length
+          if (Test-Path dist\nyxel\demo\steps.json) {
+            Get-Content dist\nyxel\demo\steps.json -Raw
+          }
+
+      - name: Keep the built folder
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxel-windows-${{ github.sha }}
+          path: dist/nyxel
+          if-no-files-found: warn

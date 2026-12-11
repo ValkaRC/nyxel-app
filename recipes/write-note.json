@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "name": "write-note",
+  "task": "اكتب في المفكرة",
+  "device": "windows",
+  "expect": "عقد اجتماع",
+  "created": 1796881148.7852535,
+  "steps": [
+    {
+      "action": "tap",
+      "selector": {
+        "role": "input",
+        "name": "",
+        "automation_id": "15",
+        "class_name": "Edit",
+        "index": 0
+      },
+      "text": "",
+      "direction": "",
+      "note": ""
+    },
+    {
+      "action": "type",
+      "selector": null,
+      "text": "عقد اجتماع الخميس الساعة ١٠ صباحًا",
+      "direction": "",
+      "note": ""
+    }
+  ]
+}

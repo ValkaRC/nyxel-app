@@ -1,0 +1,108 @@
+{
+ "voice": "piper ar_JO-kareem-medium (synthetic, not a human). Generated for the answer path: the repository holds no recording of him saying yes or no, and he has said he is done recording.",
+ "note": "One wav per answer the demo needs. 'said' is what was asked for; 'heard' is what the base dialect model transcribed on the test machine, which is what the answer reader sees. The which_close_* clips answer the two-way question; which of them the checkpoint can hear is measured in the run and written into its json. close_yes_v1..v6 are six phrasings of the same close yes, because one recording is not a measurement: the demo scores all six with the exported model and reports how many are accepted at the shipped threshold.",
+ "files": [
+  {
+   "file": "close_yes_echo.wav",
+   "said": "أيوة اقفل المفكرة",
+   "heard": "أيوة إقفل المفكرت.",
+   "expected": "yes for a close: the verb carries it"
+  },
+  {
+   "file": "send_yes_echo.wav",
+   "said": "أيوة ابعت لساره",
+   "heard": "أيوة، نبعت لساري.",
+   "expected": "yes"
+  },
+  {
+   "file": "send_yes_wrong_target.wav",
+   "said": "أيوة ابعت لمحمد",
+   "heard": "أيوة، نبعت لمحمد.",
+   "expected": "unclear"
+  },
+  {
+   "file": "yes_bare.wav",
+   "said": "نعم",
+   "heard": "نعم.",
+   "expected": "yes alone, unclear for a send: this is the accident he will actually have"
+  },
+  {
+   "file": "no.wav",
+   "said": "لأ خلاص",
+   "heard": "لا خلاص.",
+   "expected": "no"
+  },
+  {
+   "file": "unclear.wav",
+   "said": "مش عارف",
+   "heard": "مش عارف.",
+   "expected": "unclear"
+  },
+  {
+   "file": "silence.wav",
+   "said": "",
+   "heard": "",
+   "expected": "silence"
+  },
+  {
+   "file": "which_close_1.wav",
+   "said": "اقفل",
+   "heard": "",
+   "expected": "the close option of the which-question. The demo decodes these four at run time and uses the first that the answer reader maps to «اقفل المفكرة», so the heard text is in the run's which_probe table rather than here"
+  },
+  {
+   "file": "which_close_2.wav",
+   "said": "اقفل المفكرة",
+   "heard": "",
+   "expected": "the close option of the which-question. The demo decodes these four at run time and uses the first that the answer reader maps to «اقفل المفكرة», so the heard text is in the run's which_probe table rather than here"
+  },
+  {
+   "file": "which_close_3.wav",
+   "said": "اقفلها",
+   "heard": "",
+   "expected": "the close option of the which-question. The demo decodes these four at run time and uses the first that the answer reader maps to «اقفل المفكرة», so the heard text is in the run's which_probe table rather than here"
+  },
+  {
+   "file": "which_close_4.wav",
+   "said": "اقفل المفكرة دلوقتي",
+   "heard": "",
+   "expected": "the close option of the which-question. The demo decodes these four at run time and uses the first that the answer reader maps to «اقفل المفكرة», so the heard text is in the run's which_probe table rather than here"
+  },
+  {
+   "file": "close_yes_v1.wav",
+   "said": "أيوة اقفل المفكرة",
+   "heard": "",
+   "expected": "a close yes phrasing, measured by the demo: the exported answer model's p(yes) is written into the run's yes_probe table and only an accepted one is used"
+  },
+  {
+   "file": "close_yes_v2.wav",
+   "said": "أيوة اقفلها",
+   "heard": "",
+   "expected": "a close yes phrasing, measured by the demo: the exported answer model's p(yes) is written into the run's yes_probe table and only an accepted one is used"
+  },
+  {
+   "file": "close_yes_v3.wav",
+   "said": "أيوة اقفل المفكرة دلوقتي",
+   "heard": "",
+   "expected": "a close yes phrasing, measured by the demo: the exported answer model's p(yes) is written into the run's yes_probe table and only an accepted one is used"
+  },
+  {
+   "file": "close_yes_v4.wav",
+   "said": "تمام اقفل المفكرة",
+   "heard": "",
+   "expected": "a close yes phrasing, measured by the demo: the exported answer model's p(yes) is written into the run's yes_probe table and only an accepted one is used"
+  },
+  {
+   "file": "close_yes_v5.wav",
+   "said": "أيوة اقفل المفكرة من فضلك",
+   "heard": "",
+   "expected": "a close yes phrasing, measured by the demo: the exported answer model's p(yes) is written into the run's yes_probe table and only an accepted one is used"
+  },
+  {
+   "file": "close_yes_v6.wav",
+   "said": "أيوة أيوة اقفل المفكرة",
+   "heard": "",
+   "expected": "a close yes phrasing, measured by the demo: the exported answer model's p(yes) is written into the run's yes_probe table and only an accepted one is used"
+  }
+ ]
+}

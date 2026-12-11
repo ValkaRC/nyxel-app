@@ -1,0 +1,30 @@
+[
+ {
+  "file": "refuse/r01.wav",
+  "text": "عايز اروح الحمام",
+  "heard": "علي الصوت",
+  "act": true,
+  "margin": 22.02
+ },
+ {
+  "file": "refuse/r02.wav",
+  "text": "الجو حر النهارده",
+  "heard": "اقفل المفكرة",
+  "act": true,
+  "margin": 8.18
+ },
+ {
+  "file": "refuse/r03.wav",
+  "text": "افتح الباب",
+  "heard": "افتح الرسام",
+  "act": false,
+  "margin": 0.58
+ },
+ {
+  "file": "refuse/r04_noise.wav",
+  "text": "(white noise, not speech)",
+  "heard": "",
+  "act": false,
+  "margin": 0.0
+ }
+]

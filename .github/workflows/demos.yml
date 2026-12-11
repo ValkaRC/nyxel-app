@@ -1,0 +1,37 @@
+name: demos
+on:
+  workflow_dispatch:
+jobs:
+  record:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: install
+        run: pip install pywinauto pillow
+      - name: install writer
+        run: choco install libreoffice-fresh -y --no-progress
+      - name: record
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+          RUNNER_IMAGE: windows-2025
+          RUNNER_LOCALE: ${{ env.LANG }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $env:PYTHONPATH = "$PWD"
+          $env:RUNNER_LOCALE = [System.Globalization.CultureInfo]::CurrentCulture.Name
+          foreach ($prog in @('notepad','writer','paint')) {
+            python .github/demo-record.py $prog demos
+            $code = $LASTEXITCODE
+            "demo $prog exited $code"
+            if ($code -ne 0) { throw "the $prog demonstration was refused (exit $code)" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demos
+          path: demos/

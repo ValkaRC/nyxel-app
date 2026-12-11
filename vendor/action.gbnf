@@ -1,0 +1,11 @@
+
+root ::= "{" ws "\"thought\"" ws ":" ws str ws "," ws "\"action\"" ws ":" ws act opt-target opt-text opt-dir ws "}"
+act ::= "\"tap\"" | "\"type\"" | "\"scroll\"" | "\"back\"" | "\"wait\"" | "\"done\""
+opt-target ::= (ws "," ws "\"target\"" ws ":" ws num)?
+opt-text ::= (ws "," ws "\"text\"" ws ":" ws str)?
+opt-dir ::= (ws "," ws "\"direction\"" ws ":" ws dir)?
+num ::= [0-9]+ | "null"
+dir ::= "\"up\"" | "\"down\""
+str ::= "\"" char* "\""
+char ::= [^"\\] | "\\" ["\\/bfnrt] | "\\u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F]
+ws ::= [ \t\n]*

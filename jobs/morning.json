@@ -1,0 +1,14 @@
+{
+  "job_id": "morning",
+  "name": "تقرير الصبح",
+  "recipe": "recipes/write-note.json",
+  "schedule": {
+    "kind": "daily",
+    "at": "09:00"
+  },
+  "mode": "confirm",
+  "device": "windows",
+  "enabled": true,
+  "last_run": 0.0,
+  "last_result": ""
+}

@@ -1,0 +1,16 @@
+# models are downloaded, never committed (2.1 GB)
+vendor/*.gguf
+vendor/llama-b*/
+/models/
+# except the small answer model's weights: 46 KB, and the app cannot run without them
+!aphone/models/answers/
+!aphone/models/answers/answers.npz
+# run output
+logs/
+out/
+state/
+__pycache__/
+*.pyc
+dist/
+build/
+suite-code.txt

@@ -1,0 +1,598 @@
+{
+ "voice": "piper ar_JO-kareem-medium, pitch shifted -3 semitones (synthetic, not a human)",
+ "note": "One wav per line, in the order the client expects: enrol/ e01..e20 then check/ c01..c20.",
+ "files": [
+  {
+   "file": "enrol/e01.wav",
+   "index": 1,
+   "group": "enrol",
+   "text": "افتح كروم",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "chrome"
+    ]
+   ],
+   "seconds": 2.06,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e02.wav",
+   "index": 2,
+   "group": "enrol",
+   "text": "افتح وورد",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "word"
+    ]
+   ],
+   "seconds": 1.71,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e03.wav",
+   "index": 3,
+   "group": "enrol",
+   "text": "افتح الحاسبة",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "calculator"
+    ]
+   ],
+   "seconds": 2.24,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e04.wav",
+   "index": 4,
+   "group": "enrol",
+   "text": "افتح الملفات",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "files"
+    ]
+   ],
+   "seconds": 2.38,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e05.wav",
+   "index": 5,
+   "group": "enrol",
+   "text": "اقفل التطبيق",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "current"
+    ]
+   ],
+   "seconds": 2.18,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e06.wav",
+   "index": 6,
+   "group": "enrol",
+   "text": "صور الشاشه",
+   "action": [
+    "screenshot"
+   ],
+   "seconds": 1.98,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e07.wav",
+   "index": 7,
+   "group": "enrol",
+   "text": "اقفل الشاشه",
+   "action": [
+    "lock"
+   ],
+   "seconds": 2.1,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e08.wav",
+   "index": 8,
+   "group": "enrol",
+   "text": "زود الصوت",
+   "action": [
+    "volume",
+    [
+     "direction",
+     "up"
+    ]
+   ],
+   "seconds": 1.76,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e09.wav",
+   "index": 9,
+   "group": "enrol",
+   "text": "وطي الصوت",
+   "action": [
+    "volume",
+    [
+     "direction",
+     "down"
+    ]
+   ],
+   "seconds": 1.71,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e10.wav",
+   "index": 10,
+   "group": "enrol",
+   "text": "افتح الاعدادات",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "settings"
+    ]
+   ],
+   "seconds": 2.43,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e11.wav",
+   "index": 11,
+   "group": "enrol",
+   "text": "دور على الطقس",
+   "action": [
+    "search",
+    [
+     "query",
+     "الطقس"
+    ]
+   ],
+   "seconds": 2.37,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e12.wav",
+   "index": 12,
+   "group": "enrol",
+   "text": "افتح يوتيوب",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "youtube"
+    ]
+   ],
+   "seconds": 2.19,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e13.wav",
+   "index": 13,
+   "group": "enrol",
+   "text": "افتح الرسام",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "paint"
+    ]
+   ],
+   "seconds": 2.14,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e14.wav",
+   "index": 14,
+   "group": "enrol",
+   "text": "اقفل كروم",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "chrome"
+    ]
+   ],
+   "seconds": 1.71,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e15.wav",
+   "index": 15,
+   "group": "enrol",
+   "text": "كلم محمد",
+   "action": [
+    "call",
+    [
+     "contact",
+     "محمد"
+    ]
+   ],
+   "seconds": 1.95,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e16.wav",
+   "index": 16,
+   "group": "enrol",
+   "text": "افتح المفكرة",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "notepad"
+    ]
+   ],
+   "seconds": 2.5,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e17.wav",
+   "index": 17,
+   "group": "enrol",
+   "text": "افتح اكسل",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "excel"
+    ]
+   ],
+   "seconds": 1.78,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e18.wav",
+   "index": 18,
+   "group": "enrol",
+   "text": "ابعت رساله لساره",
+   "action": [
+    "send_message",
+    [
+     "contact",
+     "ساره"
+    ]
+   ],
+   "seconds": 3.09,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e19.wav",
+   "index": 19,
+   "group": "enrol",
+   "text": "دور على مطعم قريب",
+   "action": [
+    "search",
+    [
+     "query",
+     "مطعم قريب"
+    ]
+   ],
+   "seconds": 3.36,
+   "speech_like": true
+  },
+  {
+   "file": "enrol/e20.wav",
+   "index": 20,
+   "group": "enrol",
+   "text": "افتح الواتساب",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "whatsapp"
+    ]
+   ],
+   "seconds": 2.7,
+   "speech_like": true
+  },
+  {
+   "file": "check/c01.wav",
+   "index": 1,
+   "group": "check",
+   "text": "افتح تليجرام",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "telegram"
+    ]
+   ],
+   "seconds": 2.46,
+   "speech_like": true
+  },
+  {
+   "file": "check/c02.wav",
+   "index": 2,
+   "group": "check",
+   "text": "افتح سبوتيفاي",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "spotify"
+    ]
+   ],
+   "seconds": 2.58,
+   "speech_like": true
+  },
+  {
+   "file": "check/c03.wav",
+   "index": 3,
+   "group": "check",
+   "text": "افتح فيسبوك",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "facebook"
+    ]
+   ],
+   "seconds": 2.38,
+   "speech_like": true
+  },
+  {
+   "file": "check/c04.wav",
+   "index": 4,
+   "group": "check",
+   "text": "افتح انستجرام",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "instagram"
+    ]
+   ],
+   "seconds": 2.53,
+   "speech_like": true
+  },
+  {
+   "file": "check/c05.wav",
+   "index": 5,
+   "group": "check",
+   "text": "اقفل يوتيوب",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "youtube"
+    ]
+   ],
+   "seconds": 1.98,
+   "speech_like": true
+  },
+  {
+   "file": "check/c06.wav",
+   "index": 6,
+   "group": "check",
+   "text": "اقفل المفكرة",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "notepad"
+    ]
+   ],
+   "seconds": 2.37,
+   "speech_like": true
+  },
+  {
+   "file": "check/c07.wav",
+   "index": 7,
+   "group": "check",
+   "text": "افتح المعرض",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "gallery"
+    ]
+   ],
+   "seconds": 2.22,
+   "speech_like": true
+  },
+  {
+   "file": "check/c08.wav",
+   "index": 8,
+   "group": "check",
+   "text": "اقفل الحاسبة",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "calculator"
+    ]
+   ],
+   "seconds": 2.18,
+   "speech_like": true
+  },
+  {
+   "file": "check/c09.wav",
+   "index": 9,
+   "group": "check",
+   "text": "افتح الخرايط",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "maps"
+    ]
+   ],
+   "seconds": 2.35,
+   "speech_like": true
+  },
+  {
+   "file": "check/c10.wav",
+   "index": 10,
+   "group": "check",
+   "text": "دور على اخبار النهارده",
+   "action": [
+    "search",
+    [
+     "query",
+     "اخبار النهارده"
+    ]
+   ],
+   "seconds": 3.98,
+   "speech_like": true
+  },
+  {
+   "file": "check/c11.wav",
+   "index": 11,
+   "group": "check",
+   "text": "كلم ماما",
+   "action": [
+    "call",
+    [
+     "contact",
+     "ماما"
+    ]
+   ],
+   "seconds": 1.65,
+   "speech_like": true
+  },
+  {
+   "file": "check/c12.wav",
+   "index": 12,
+   "group": "check",
+   "text": "ابعت رساله لبابا",
+   "action": [
+    "send_message",
+    [
+     "contact",
+     "بابا"
+    ]
+   ],
+   "seconds": 3.15,
+   "speech_like": true
+  },
+  {
+   "file": "check/c13.wav",
+   "index": 13,
+   "group": "check",
+   "text": "افتح في اس كود",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "vscode"
+    ]
+   ],
+   "seconds": 2.4,
+   "speech_like": true
+  },
+  {
+   "file": "check/c14.wav",
+   "index": 14,
+   "group": "check",
+   "text": "افتح المتصفح",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "browser"
+    ]
+   ],
+   "seconds": 2.64,
+   "speech_like": true
+  },
+  {
+   "file": "check/c15.wav",
+   "index": 15,
+   "group": "check",
+   "text": "علي الصوت",
+   "action": [
+    "volume",
+    [
+     "direction",
+     "up"
+    ]
+   ],
+   "seconds": 1.71,
+   "speech_like": true
+  },
+  {
+   "file": "check/c16.wav",
+   "index": 16,
+   "group": "check",
+   "text": "افتح جهات الاتصال",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "contacts"
+    ]
+   ],
+   "seconds": 3.39,
+   "speech_like": true
+  },
+  {
+   "file": "check/c17.wav",
+   "index": 17,
+   "group": "check",
+   "text": "اقفل الرسام",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "paint"
+    ]
+   ],
+   "seconds": 2.11,
+   "speech_like": true
+  },
+  {
+   "file": "check/c18.wav",
+   "index": 18,
+   "group": "check",
+   "text": "دور على افضل لابتوب",
+   "action": [
+    "search",
+    [
+     "query",
+     "افضل لابتوب"
+    ]
+   ],
+   "seconds": 3.47,
+   "speech_like": true
+  },
+  {
+   "file": "check/c19.wav",
+   "index": 19,
+   "group": "check",
+   "text": "افتح الكاميرا",
+   "action": [
+    "open_app",
+    [
+     "app",
+     "camera"
+    ]
+   ],
+   "seconds": 2.27,
+   "speech_like": true
+  },
+  {
+   "file": "check/c20.wav",
+   "index": 20,
+   "group": "check",
+   "text": "اقفل الاعدادات",
+   "action": [
+    "close_app",
+    [
+     "app",
+     "settings"
+    ]
+   ],
+   "seconds": 2.22,
+   "speech_like": true
+  }
+ ]
+}

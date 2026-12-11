@@ -1,0 +1,34 @@
+{
+ "voice": "piper ar_JO-kareem-medium, pitch shifted -3 semitones (synthetic, not a human)",
+ "note": "Seven ordinary sentences, none of them a command. The guard proof plays them at whichever recogniser the build has and requires no action.",
+ "files": [
+  {
+   "file": "free/f01.wav",
+   "text": "عايز اروح الحمام"
+  },
+  {
+   "file": "free/f02.wav",
+   "text": "الجو حر النهارده"
+  },
+  {
+   "file": "free/f03.wav",
+   "text": "انا جعان اوي"
+  },
+  {
+   "file": "free/f04.wav",
+   "text": "هتروح فين بكره"
+  },
+  {
+   "file": "free/f05.wav",
+   "text": "مش فاهم حاجه"
+  },
+  {
+   "file": "free/f06.wav",
+   "text": "النت واقع عندي"
+  },
+  {
+   "file": "free/f07.wav",
+   "text": "قولي عملت ايه النهارده"
+  }
+ ]
+}
