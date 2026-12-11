@@ -171,24 +171,33 @@ def main(out_dir: str = "window-proof") -> int:
         def do_ask():
             answer["ok"] = win.ask("close", "هقفل المفكرة", "close")
 
-        QTimer.singleShot(0, do_ask)
+        def watch():
+            # a timer, not a loop: the ask runs its own modal event loop, and only a timer
+            # fires inside it. A while loop around processEvents() never gets control back
+            # while the question is up, which is how this segment hung for minutes.
+            dlg = win.findChild(ui.ConfirmDialog)
+            if dlg is None or not dlg.isVisible():
+                return
+            broken["seen"] = True
+            broken["text"] = dlg.what.text()
+            if time.time() - began > 6 and not broken["clicked"]:
+                broken["stayed"] = True
+                for b in dlg.findChildren(QPushButton):
+                    if b.text().strip() == "لأ، وقّف":
+                        broken["clicked"] = b.text().strip()
+                        b.click()
+                        return
+
         began = time.time()
-        while time.time() - began < 40:
+        watcher = QTimer()
+        watcher.setInterval(100)
+        watcher.timeout.connect(watch)
+        watcher.start()
+        QTimer.singleShot(0, do_ask)
+        while "ok" not in answer and time.time() - began < 40:
             app.processEvents()
             time.sleep(0.01)
-            dlg = win.findChild(ui.ConfirmDialog)
-            if dlg is not None and dlg.isVisible():
-                broken["seen"] = True
-                broken["text"] = dlg.what.text()
-                if time.time() - began > 6 and not broken["clicked"]:
-                    broken["stayed"] = True
-                    for b in dlg.findChildren(QPushButton):
-                        if b.text().strip() == "لأ، وقّف":
-                            broken["clicked"] = b.text().strip()
-                            b.click()
-                            break
-            if "ok" in answer:
-                break
+        watcher.stop()
         win.status["mic"] = True
         check("a question whose listen failed stays on screen past six seconds",
               broken["seen"] and broken["stayed"], str(broken))

@@ -607,6 +607,33 @@ class WhichDialog(QDialog):
 _SPEAKER = {"made": False, "speaker": None}
 
 
+def _slots_of(action) -> dict:
+    """The slots of an action, whatever shape the decoder handed back.
+
+    The wheel has answered in three shapes: a dict, a list of (name, value) pairs, and a
+    flat ('send_message', 'contact', 'ساره') tuple. The last one used to raise
+    ValueError: dictionary update sequence element #0 has length 7, inside the slot that
+    answers the microphone, which aborted the whole window update and left the question
+    never asked. A window that cannot read the slots must still ask.
+    """
+    if not isinstance(action, (tuple, list)) or len(action) < 2:
+        return {}
+    rest = action[1:]
+    if len(rest) == 1:
+        rest = rest[0]
+    if isinstance(rest, dict):
+        return dict(rest)
+    if isinstance(rest, str):
+        return {}
+    if isinstance(rest, (tuple, list)):
+        pairs = [x for x in rest if isinstance(x, (tuple, list)) and len(x) == 2]
+        if len(pairs) == len(rest) and pairs:
+            return {str(k): v for k, v in pairs}
+        if len(rest) == 2 and isinstance(rest[0], str):
+            return {str(rest[0]): rest[1]}
+    return {}
+
+
 def _build_speaker():
     """The one voice out this process speaks through, or None if the module is absent.
 
@@ -962,12 +989,7 @@ class Window(QWidget):
         if ui_engine.window_must_ask(heard):
             # the ask lives here, in every mode and whatever the decoder called it. No
             # answer, no command: nothing is handed to the engine and nothing leaves.
-            action = getattr(heard, "action", None) or ("", {})
-            raw_slots = action[1] if isinstance(action, tuple) and len(action) > 1 else {}
-            if isinstance(raw_slots, dict):
-                slots = raw_slots
-            else:                                   # the wheel hands back pairs
-                slots = dict(raw_slots or {})
+            slots = _slots_of(getattr(heard, "action", None))
             asked = self.ask(ui_engine.kind_of(heard) or "send",
                              str(getattr(heard, "message", "")
                                  or f"أعمل {getattr(heard, 'text', '')}؟"),
