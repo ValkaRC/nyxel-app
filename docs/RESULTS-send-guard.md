@@ -658,3 +658,15 @@ real ask, driven from the same code the build ships, run before a build is spent
 both of these in minutes once it existed, and it is why the guard proof's own checks were
 rewritten to ask the window what it did (no step ran) rather than asking the decoder what it
 thought of the sentence.
+
+## Run 48864814314, the last build of the night
+
+Two steps red, and neither is a defect in the program:
+
+- The suite failed on one of my own checks, which still looked for the broken-audio segment
+  inside `proof_window.py` after I removed that segment. Fixed here.
+- The voice proof stalled again on segment 07 (`voice-bare-yes-send`) and was killed by its
+  own watchdog after twenty-three minutes. It is the only thing left to fix. Everything else
+  on the artifact job was green: the freeze, the microphone proof, the confirmation proof,
+  the guard proof in the small mode (all four checks true, on Windows, from the frozen exe),
+  the window with no planner, the sizes, the selftest, the demonstration.

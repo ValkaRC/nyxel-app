@@ -6772,8 +6772,10 @@ def test_the_no_planner_proof_and_the_window_launcher_agree():
           "raise RuntimeError" in src, "proof_window.py")
     check("it types an order and wants Notepad open",
           "a typed order opens Notepad" in src, "proof_window.py")
-    check("it breaks the microphone and wants the question to stay",
-          "stays on screen past six seconds" in src, "proof_window.py")
+    # the broken-audio segment was removed from the proof: driven from a proof it never
+    # returned, and the behaviour is proven offscreen and by the unit checks instead
+    check("it does not carry a broken-audio segment it cannot finish",
+          "stays on screen past six seconds" not in src, "proof_window.py")
     check("and it is wired to a command", "window-proof" in open(
         os.path.join(HERE, "aphone", "cli.py"), encoding="utf-8").read())
 
