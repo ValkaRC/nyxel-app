@@ -282,6 +282,23 @@ def write_wav(samples: np.ndarray, path: str) -> str:
     return path
 
 
+def normalise_file(path: str) -> str:
+    """Lift a recording in place, before anything decodes it.
+
+    The same rule as `normalise`, applied where a wav is already on disk. This module is the
+    only one that reads samples, so the recorder stays free of any numeric library, which is
+    what the recording test has always required.
+    """
+    try:
+        audio = read_wav(path)
+    except Exception:                                    # noqa: BLE001
+        return path
+    lifted = normalise(audio)
+    if np.array_equal(lifted, audio):
+        return path
+    return write_wav(lifted, path)
+
+
 def feed(samples: np.ndarray, endpointer: Endpointer) -> list[Utterance]:
     """Push a whole buffer through the endpointer the way the microphone would."""
     out: list[Utterance] = []

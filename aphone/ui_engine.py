@@ -269,6 +269,13 @@ def listen_once(status: dict | None = None, source=None, recogniser=None,
         source = default_source()
     try:
         wav = source.record()
+        # the same lift the live path applies: a distant microphone must not be the reason
+        # the words are missed, and a loud one is left exactly as it was
+        try:
+            from .live import normalise_file
+            wav = normalise_file(wav)
+        except Exception:                                # noqa: BLE001
+            pass
     except Exception as exc:                            # noqa: BLE001
         return {"ok": False, "state": state, "wav": "", "verdict": None,
                 "why": f"مقدرتش أسجّل: {type(exc).__name__}: {exc}"}
