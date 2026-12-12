@@ -1233,7 +1233,8 @@ class Window(QWidget):
             # nothing at all reached the recogniser: that is a capture fault, and it is
             # said as one instead of blaming what he said
             stream = getattr(self, "live", None)
-            why = (stream.health().get("problem") if stream is not None else "") or ""
+            why = (str((got or {}).get("why") or "")
+                   or (stream.health().get("problem") if stream is not None else "") or "")
             self.mic_label.setText("مسمعتش حاجة")
             self.mic_note.setText(why or "مفيش كلام وصلني. اتكلم أقرب للمايك أو جرّب تاني.")
             self._say("مسمعتش حاجة")
@@ -1543,22 +1544,29 @@ class Window(QWidget):
 
         def poll():
             reply = state["reply"]
+            # the deadline is checked first, whatever the listen is doing: this check used
+            # to sit below the error branch, so a microphone that kept failing kept the
+            # question on screen for ever - 21 minutes on the silence clip of the voice
+            # proof, which is how an abandoned window reports nothing at all.
+            if time.time() > hard_deadline:
+                timer.stop()
+                dlg.reject()
+                return
             if reply == "error":
                 # the microphone, not he, failed. The question stays on screen with its
                 # two buttons and waits for a click: a guard that vanishes when the audio
                 # breaks is worse than one that never listened, because he cannot tell
-                # whether the action happened. The timer keeps running only for the long
-                # deadline, so an abandoned window still closes eventually.
+                # whether the action happened. It is retried twice, then it closes.
+                state["errors"] = int(state.get("errors") or 0) + 1
                 if not state.get("told"):
                     state["told"] = True
                     try:
                         dlg.what.setText("مقدرتش أسمعك. دوس على زرار.")
                     except Exception:                   # noqa: BLE001
                         pass
-                return
-            if time.time() > hard_deadline:
-                timer.stop()
-                dlg.reject()
+                if state["errors"] >= 3:
+                    timer.stop()
+                    dlg.reject()
                 return
             if reply == "yes":
                 timer.stop()

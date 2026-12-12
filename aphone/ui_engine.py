@@ -297,7 +297,11 @@ def listen_once(status: dict | None = None, source=None, recogniser=None,
     try:
         from .live import file_is_dead
         if file_is_dead(wav):
-            return {"ok": False, "state": state, "wav": wav, "verdict": None,
+            # the listen happened and the file is real: it holds silence. That is not a
+            # failed listen - treating it as one made the guard keep the question open and
+            # ask again, which is the retry storm that hung the voice proof for 21 minutes.
+            # It is silence, said plainly, with the microphone named as the reason.
+            return {"ok": True, "state": state, "wav": wav, "verdict": None,
                     "heard": None, "dead": True,
                     "why": ("المايك سجّل سكوت كامل. ويندوز ممكن يكون مانع البرنامج: "
                             "الإعدادات > الخصوصية > الميكروفون.")}

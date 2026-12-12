@@ -8934,12 +8934,15 @@ def test_the_capture_path_names_the_microphone_and_never_blames_him():
 
     got = ui_engine.listen_once(st, source=Wav(dead_wav), recogniser=Never())
     why = str(got.get("why") or "")
-    check("a dead recording is refused before any recogniser sees it", got.get("ok") is False)
+    check("a dead recording is never handed to a recogniser", got.get("heard") is None)
     check("and the reason names the microphone, not his speech",
           "المايك" in why and "مفهمتش" not in why, why[:80])
     check("with the setting he can change, by name",
           "الخصوصية" in why or "الميكروفون" in why, why[:80])
     check("and the recording is flagged as dead, not merely empty", got.get("dead") is True)
+    # silence, not a failed listen: a failed listen makes the guard ask again, which is how
+    # the voice proof hung for 21 minutes on the silence clip
+    check("a dead recording is silence, not a listen that failed", got.get("ok") is True)
 
     # the stream: the meter follows the buffer, and the endpointer gets that same buffer
     said = []
