@@ -123,6 +123,55 @@ def helper_status(reader=None, timeout: float = 0.4) -> dict:
             "note": "" if answers else (getattr(r, "last_error", "") or "no helper answering")}
 
 
+def cmd_mic_check(_args) -> int:
+    """Can this build actually capture? The answer is an exit code, not an adjective.
+
+    The runner has no microphone, so this can prove the module and the PortAudio library
+    load and that the device list is readable, and report the device count. When a device
+    is present it also opens a short stream and prints the peak it measured. A build whose
+    frozen exe cannot import sounddevice, or cannot load PortAudio, exits 1 here and the
+    job that produced it goes red - which is the only way a deaf build stops shipping.
+    """
+    out = {"sounddevice": "", "portaudio": "", "import_error": "", "devices": [],
+           "opened": False, "peak_dbfs": None, "error": ""}
+    try:
+        import sounddevice as sd
+        out["sounddevice"] = str(getattr(sd, "__version__", "?"))
+        out["portaudio"] = str(getattr(sd, "_libname", "") or "")
+    except Exception as exc:                             # noqa: BLE001
+        out["import_error"] = f"{type(exc).__name__}: {exc}"
+        print(json.dumps(out, ensure_ascii=True, indent=2))
+        print("mic-check: FAIL the build cannot import sounddevice")
+        return 1
+    try:
+        import numpy as np
+        from . import live
+        out["devices"] = [d["name"] for d in live.input_devices(sd)]
+        rate = live.pick_rate(sd, None) if out["devices"] else None
+        if rate:
+            data = sd.rec(int(rate * 0.4), samplerate=rate, channels=1,
+                          dtype="float32", device=None)
+            sd.wait()
+            audio = np.asarray(data, dtype=np.float32).reshape(-1)
+            peak = float(np.abs(audio).max()) if audio.size else 0.0
+            out["opened"] = True
+            out["peak_dbfs"] = round(20.0 * float(np.log10(peak)), 1) if peak > 0 else -120.0
+    except Exception as exc:                             # noqa: BLE001
+        out["error"] = f"{type(exc).__name__}: {exc}"
+    print(json.dumps(out, ensure_ascii=True, indent=2))
+    if out["import_error"]:
+        return 1
+    # no device is not a failure here: the runner has no microphone. A device that cannot
+    # be opened IS a failure, because that is the defect this command exists to catch.
+    if out["devices"] and not out["opened"]:
+        print("mic-check: FAIL a device is listed but no stream opened")
+        return 1
+    print("mic-check: OK sounddevice and PortAudio load in this build"
+          + (f"; {len(out['devices'])} input device(s)" if out["devices"] else
+             "; no input device on this machine"))
+    return 0
+
+
 def cmd_doctor(_args) -> int:
     # what the agent will actually load, which is not always what RAM would pick:
     # a config.json naming a model wins, and a doctor that reports the RAM pick then
@@ -1516,6 +1565,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="open a bundle that contains a dangerous step")
     p.add_argument("--yes", action="store_true", help="I accept those dangerous steps")
     p.set_defaults(func=cmd_market)
+
+    p = sub.add_parser("mic-check", help="prove this build can import sounddevice and capture")
+    p.set_defaults(func=cmd_mic_check)
 
     p = sub.add_parser("lab", help="run every test layer and write one report")
     p.add_argument("--layer", default="", choices=["", "unit", "integration", "regression",

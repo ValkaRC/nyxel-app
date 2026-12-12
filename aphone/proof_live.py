@@ -163,6 +163,21 @@ def main(out_dir: str = "live-proof") -> int:
     silent = live.feed(np.zeros(int(3.0 * live.RATE), dtype=np.float32), ep)
     check("silence alone produces nothing", not silent, f"{len(silent)} utterances in 3 s")
 
+    # --- can this build capture at all? asked inside the exe, not in the build machine
+    capture_import: dict = {}
+    try:
+        import sounddevice as sd
+        capture_import["sounddevice"] = str(getattr(sd, "__version__", "?"))
+        devices = live.input_devices(sd)
+        capture_import["devices"] = [d["name"] for d in devices]
+        capture_import["error"] = ""
+    except Exception as exc:                             # noqa: BLE001
+        capture_import = {"sounddevice": "", "devices": [], "error": f"{type(exc).__name__}: {exc}"}
+    check("the frozen exe can import sounddevice and load PortAudio",
+          bool(capture_import.get("sounddevice")) and not capture_import.get("error"),
+          capture_import.get("error") or f"sounddevice {capture_import.get('sounddevice')}, "
+          f"{len(capture_import.get('devices') or [])} input device(s)")
+
     # --- the capture defect that cost him an hour: a device that delivers zeros, and a
     # window that must say so instead of «مفهمتش»
     capture_row: dict = {}
@@ -215,6 +230,7 @@ def main(out_dir: str = "live-proof") -> int:
         "long_sentence": long_row,
         "quiet_voice": quiet_row,
         "capture": capture_row,
+        "capture_import": capture_import,
         "checks": checks,
         "passed": sum(1 for c in checks if c["ok"]),
         "failed": [c["check"] for c in checks if not c["ok"]],

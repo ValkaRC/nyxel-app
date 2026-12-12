@@ -375,15 +375,34 @@ jobs:
           "vad: $($vad.FullName) -> dist\nyxel\models\silero_vad.onnx ($([math]::Round($vad.Length/1KB)) KB)"
           Get-ChildItem dist\nyxel\models | Select-Object Name, Length
 
+      - name: The frozen exe can capture (a build that cannot is red)
+        # the runner has no microphone, so this cannot prove a stream opens; it proves the
+        # two things that were only assumed: that sounddevice imports inside the bundle and
+        # that PortAudio loads beside it. A build that fails this is deaf, and must not ship.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          dist\nyxel\nyxel.exe mic-check
+          if ($LASTEXITCODE -ne 0) { throw "mic-check failed: the frozen exe cannot import sounddevice" }
+
       - name: The microphone that stays open, measured
         if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
           dist\nyxel\nyxel.exe live-proof dist\nyxel\live-proof
-          "live exit $LASTEXITCODE"
+          $liveExit = $LASTEXITCODE
+          "live exit $liveExit"
           Get-Content dist\nyxel\live-proof\live-proof.json -Raw -ErrorAction SilentlyContinue
-          exit 0
+          # a proof that reports failures must fail the job: this step used to end in
+          # `exit 0`, which is how a deaf build kept passing every check it made
+          if ($liveExit -ne 0) { throw "live-proof failed (exit $liveExit)" }
+          $json = Get-Content dist\nyxel\live-proof\live-proof.json -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+          if (-not $json) { throw "live-proof wrote no report" }
+          if ($json.failed -and $json.failed.Count -gt 0) {
+            throw "live-proof reported failures: $($json.failed -join '; ')"
+          }
 
       - name: PORTING.md's five questions, answered on Windows
         # a measurement of the device layer, not a gate: each question is answered with
