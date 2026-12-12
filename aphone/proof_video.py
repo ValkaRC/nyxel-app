@@ -259,7 +259,12 @@ def main(out_dir):
         win.which_source = ([audioin.WavSource(which_clip_for_kind),
                              audioin.WavSource(which_clip_for_kind)]
                             if which_clip_for_kind else None)
-        win.answer_source = ([audioin.WavSource(answer_clip)] if answer_clip else None)
+        # the answer clip is offered twice for every voice segment, not only for the two
+        # close ones: an answer read as unclear is put to him once more, and a list that
+        # runs out sends the second listen to the default input, which on a machine with
+        # no microphone is a device open that never returns
+        win.answer_source = ([audioin.WavSource(answer_clip),
+                              audioin.WavSource(answer_clip)] if answer_clip else None)
         clicked = {"answer": ""}
         dlg_frames = []
 

@@ -670,3 +670,25 @@ Two steps red, and neither is a defect in the program:
   on the artifact job was green: the freeze, the microphone proof, the confirmation proof,
   the guard proof in the small mode (all four checks true, on Windows, from the frozen exe),
   the window with no planner, the sizes, the selftest, the demonstration.
+
+## Segment 07, the stall, and its cause
+
+The voice proof's seventh segment (`voice-bare-yes-send`) stalled for twenty-three minutes on
+two builds. Reproduced offscreen here, with the dialectal checkpoint installed locally:
+
+The window asks the send question, the answer clip is read as unclear, and the window puts
+the question to him once more. That second listen takes its recording from the same list of
+offered clips, and for the send segments the list held exactly one, so the retry fell through
+to the default input. On a machine with no microphone that is a device open rather than a
+failure, and it does not return.
+
+Two fixes. The proof now offers the answer clip twice for every voice segment, not only for
+the two close ones, which is what the comment beside it already claimed. And the window
+refuses to open the default input when no recording was offered and the machine reports no
+microphone, returning the error verdict instead, because a listen that cannot happen must not
+become a device call that hangs.
+
+Verified offscreen with the real checkpoint: the segment asks, hears «ابعت رساله لساره»,
+puts the question, is answered no, and finishes in eight seconds saying «ملغي». And the
+retry path on its own: two unclear answers, the question said out loud, the repeat prompt
+said out loud, then «مش فاهم، فمعملتش حاجة.»

@@ -1510,6 +1510,10 @@ class Window(QWidget):
         source = getattr(self, "which_source" if role == "which" else "answer_source", None)
         if isinstance(source, (list, tuple)):
             source = source.pop(0) if source else None
+        if source is None and not (self.status or {}).get("mic"):
+            # no recording was offered and this machine has no microphone: opening the
+            # default input anyway is a device open that can hang instead of failing
+            return "", "", "مفيش ميكروفون"
         try:
             if self._recogniser is None:
                 self._recogniser = ui_engine.client_recogniser()
