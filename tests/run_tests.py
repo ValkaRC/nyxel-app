@@ -6868,8 +6868,12 @@ def test_the_endpointer_cuts_on_silence_and_keeps_the_words():
     check("the clip the endpointer test uses is there", os.path.isfile(clip), clip)
     if not os.path.isfile(clip):
         return
-    check("the VAD model is found where the build keeps it", bool(live.vad_path()),
-          live.vad_path()[-40:])
+    found = live.vad_path()
+    check("the VAD model is found where the build keeps it", bool(found), found[-40:])
+    if not found:
+        # without it there is nothing to measure, and a traceback here would hide every
+        # test after this one; the check above has already failed the suite
+        return
 
     audio = live.read_wav(clip)
     ep = live.Endpointer()

@@ -66,6 +66,24 @@ def vad_path() -> str:
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     roots.append(os.path.join(exe_dir, "_internal", "faster_whisper", "assets"))
     try:
+        # faster-whisper imports `av` and the hub at module scope, and this build stubs both
+        # out: without the stubs the import raises and the VAD is reported missing on a
+        # machine where the file is sitting right there
+        from . import _stubs
+        _stubs.install()
+    except Exception:                                    # noqa: BLE001
+        pass
+    # where the package sits, without importing it: `import faster_whisper` runs `av` and
+    # the hub at module scope, and on a machine that has the file but not those two the
+    # import raises and the VAD looks missing
+    try:
+        import importlib.util
+        spec = importlib.util.find_spec("faster_whisper")
+        for loc in list(getattr(spec, "submodule_search_locations", []) or []):
+            roots.append(os.path.join(loc, "assets"))
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
         import faster_whisper
         here = os.path.dirname(os.path.abspath(getattr(faster_whisper, "__file__", "") or ""))
         roots.append(os.path.join(here, "assets"))
