@@ -807,3 +807,28 @@ So the mechanism is buildable and provable - the recipient can be read back, the
 rule has names to work on, the message box reads back, the Send button is named - and
 Telegram Desktop is out, because there is nothing in its window to read a recipient from.
 WhatsApp Desktop was not installed by the winget call in that run, so it is still unmeasured.
+
+## Run 48938807223: the build with no enrolment, and the release that carries it
+
+Both jobs green. What it proves, from the frozen exe:
+
+- the voice proof, eleven of eleven checks, `whisper-dialectal` from the checkpoint folder,
+  load 0.415 s, warm decode 3.708 s;
+- the guard proof, four of four, in this build's own voice mode;
+- the window proof, with `enrolled: False` in its status: «the microphone is not gated
+  behind a recording» (state `working`), «and the main screen says what to do with it»,
+  «nothing on the main screen asks him to record» (invite hidden), and «and the microphone
+  never opened the enrolment screen» (None);
+- the console step: doctor, voice and two spoken orders, zero non-ASCII characters in any of
+  them;
+- the zip step: the build made `nyxel-test-build.zip` itself, 1,183 entries, zero non-ASCII
+  names, and `Expand-Archive` gave back every name it put in.
+
+The release `v0.1-test` now serves that zip: 122,761,745 bytes, sha256
+`d2d12eb4f91e98f3e7de34e5861254c1a5f94e523866dcdaa6019ecbe11edc50`, downloaded again
+anonymously and hashed to the same value. The checkpoint asset is unchanged.
+
+Three runs went into this one change, and the two red ones were my own new checks catching
+real defects: an Arabic `print` in the unreachable `--search` branch, and two screenshots in
+the zip named in Arabic because `isalnum()` is true for Arabic letters. Neither would have
+been visible without a check on the archive and a check on the bytes the console printed.
