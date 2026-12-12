@@ -107,6 +107,7 @@ UNIT_TESTS = ["test_safety", "test_hardware_tiers", "test_installer_assets", "te
               "test_the_launchers_never_install_by_themselves",
               "test_the_console_speaks_ascii",
               "test_the_live_microphone_ends_on_silence_and_lifts_a_quiet_voice",
+              "test_the_endpointer_cuts_on_silence_and_keeps_the_words",
               "test_the_installer_asks_with_the_size_first",
               "test_the_window_speaks_before_it_listens",
               "test_the_no_planner_proof_and_the_window_launcher_agree",

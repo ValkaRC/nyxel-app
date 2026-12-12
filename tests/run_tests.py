@@ -6858,6 +6858,64 @@ def test_the_live_microphone_ends_on_silence_and_lifts_a_quiet_voice():
           "listening_line()" in ui_src)
 
 
+def test_the_endpointer_cuts_on_silence_and_keeps_the_words():
+    print("live: the endpointer, on a real clip, with the VAD the build carries")
+    import numpy as np
+    from aphone import live, ui_engine
+
+    clip = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "test_wavs", "check", "c06.wav")
+    check("the clip the endpointer test uses is there", os.path.isfile(clip), clip)
+    if not os.path.isfile(clip):
+        return
+    check("the VAD model is found where the build keeps it", bool(live.vad_path()),
+          live.vad_path()[-40:])
+
+    audio = live.read_wav(clip)
+    ep = live.Endpointer()
+    utts = live.feed(np.concatenate([audio, np.zeros(int(1.0 * live.RATE), np.float32)]), ep)
+    check("silence ends the sentence", len(utts) == 1, f"{len(utts)} utterances")
+    if utts:
+        utt = utts[0]
+        check("and the cut lands about half a second after he stops",
+              utt.endpoint_delay <= 0.6, f"{utt.endpoint_delay}s")
+        check("the utterance keeps the whole sentence",
+              utt.seconds + 0.05 >= len(audio) / live.RATE, f"{utt.seconds}s")
+        check("and the reason is silence, not the maximum length", utt.reason == "silence", utt.reason)
+
+        # the lift, applied to a file the way the app applies it
+        import tempfile
+        quiet = os.path.join(tempfile.mkdtemp(), "quiet.wav")
+        live.write_wav(audio * 10 ** (-36 / 20.0), quiet)
+        before = float(np.abs(live.read_wav(quiet)).max())
+        live.normalise_file(quiet)
+        after = float(np.abs(live.read_wav(quiet)).max())
+        check("a quiet file is lifted in place", after > before * 2, f"{before:.4f} -> {after:.4f}")
+        loud = os.path.join(tempfile.mkdtemp(), "loud.wav")
+        live.write_wav(audio, loud)
+        kept = live.read_wav(loud)
+        live.normalise_file(loud)
+        check("a loud file is left alone", np.array_equal(kept, live.read_wav(loud)))
+
+    cost = ep.cost()
+    check("the VAD cost is reported per chunk, not described",
+          cost["chunks"] > 0 and cost["vad_ms_per_chunk"] < 5.0, str(cost))
+    check("and the frame it works on is 32 ms", cost["frame_ms"] == 32.0, str(cost["frame_ms"]))
+
+    # nothing said, nothing cut
+    quiet_ep = live.Endpointer()
+    check("silence alone produces nothing",
+          not live.feed(np.zeros(int(2.0 * live.RATE), np.float32), quiet_ep))
+
+    # a stream that ends mid-sentence still gives up what it heard
+    half = live.Endpointer()
+    for i in range(30):
+        half.push(audio[i * live.CHUNK:(i + 1) * live.CHUNK])
+    flushed = half.flush()
+    check("a stream that stops mid-sentence still hands over what it heard",
+          len(flushed) == 1 and flushed[0].reason == "flush", str([u.reason for u in flushed]))
+
+
 def test_the_installer_asks_with_the_size_first():
     print("installer: the one big download is a question, not a surprise")
     import builtins
@@ -7135,6 +7193,7 @@ def main():
     T(test_the_launchers_never_install_by_themselves)
     T(test_the_console_speaks_ascii)
     T(test_the_live_microphone_ends_on_silence_and_lifts_a_quiet_voice)
+    T(test_the_endpointer_cuts_on_silence_and_keeps_the_words)
     T(test_the_installer_asks_with_the_size_first)
     T(test_the_window_speaks_before_it_listens)
     T(test_the_no_planner_proof_and_the_window_launcher_agree)
