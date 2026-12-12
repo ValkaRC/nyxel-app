@@ -1,0 +1,48 @@
+name: probe (what a chat window exposes to UI Automation)
+# A measurement, not a build: can the app read a chat window well enough to promise the
+# right recipient? Two windows are measured - a stand-in this repo draws, and a real
+# messaging app if one can be installed. Nothing is sent anywhere.
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install "vendor/ar_eg_voice-1.0.9-py3-none-any.whl[enrol]"
+      - name: a real messaging app, best effort
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Continue'
+          choco install telegram -y --no-progress
+          "choco telegram exit $LASTEXITCODE"
+          winget install --id 9NKSQGP7F2NH --accept-package-agreements --accept-source-agreements --disable-interactivity
+          "winget whatsapp exit $LASTEXITCODE"
+      - name: the probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          python packaging/probe_chat.py probe-chat
+          "probe exit $LASTEXITCODE"
+          Get-ChildItem probe-chat -ErrorAction SilentlyContinue | Select-Object Name, Length
+      - name: keep what it measured
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-chat
+          path: probe-chat
+          if-no-files-found: warn
