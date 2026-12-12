@@ -105,6 +105,7 @@ UNIT_TESTS = ["test_safety", "test_hardware_tiers", "test_installer_assets", "te
               "test_the_recogniser_does_not_need_the_decoder_or_the_hub",
               # the launchers, the installer question, the voice out, the no-planner proof
               "test_the_launchers_never_install_by_themselves",
+              "test_the_console_speaks_ascii",
               "test_the_installer_asks_with_the_size_first",
               "test_the_window_speaks_before_it_listens",
               "test_the_no_planner_proof_and_the_window_launcher_agree",

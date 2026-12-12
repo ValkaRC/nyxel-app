@@ -18,6 +18,7 @@ from .hardware import probe, llama_binary, model_dir, resolve_model
 from .safety import MODE_CONFIRM, MODE_DRYRUN, MODE_TRUSTED, SafetyPolicy
 
 from . import paths
+from .console import say
 from .paths import app_root
 
 ROOT = app_root()
@@ -81,15 +82,20 @@ def _confirm_dialog(category: str, label: str, word: str, allow_gui: bool = True
         answered, value = _gui_confirm(question, timeout_s=timeout_s)
         if answered:
             return value
-    print("\n" + question)
+    # the console cannot render Arabic, so it says the same thing in English and the
+    # Arabic stays where it renders: the dialog above, and the readme
+    say("")
+    say("the agent wants to do something it cannot undo.")
+    say(f"kind: {category}")
     try:
         if not sys.stdin or not sys.stdin.isatty():
             raise EOFError("no console")
-        return input("اكتب yes للموافقة: ").strip().lower() in ("yes", "y", "نعم", "ايوه")
+        return input("type yes to approve: ").strip().lower() in ("yes", "y", "نعم", "ايوه")
     except (EOFError, OSError):
         # No console to ask on: a scheduled job, a service, a pipe. Silence is
         # not a yes, and it is not a crash either - the step is simply not run.
-        print("مفيش شاشة أقدر أسأل عليها، فمش هنفّذ الخطوة دي. شغّلها بنفسك أو استخدم --yes.")
+        say("no console to ask on, so this step will not run. "
+            "Run it yourself, or pass --yes.")
         return False
 
 
@@ -126,7 +132,9 @@ def cmd_doctor(_args) -> int:
 
     info = doctor_info(ROOT, probe_fn=probe, resolve_fn=resolve_model)
     info["phone_helper"] = helper_status()
-    print(json.dumps(info, ensure_ascii=False, indent=2))
+    # ensure_ascii=True on purpose: the console cannot render the Arabic labels, and a
+    # JSON line with \u escapes is still the same object to whoever reads it back
+    print(json.dumps(info, ensure_ascii=True, indent=2))
     return 0
 
 
@@ -172,11 +180,11 @@ def _command_path(task: str, out_dir: str, policy=None, ask=None, seq: int = 0):
         pick = None
         options = list(res.options)
         if options:
-            print(res.why + ":")
+            say("more than one program has this name:")
             for i, o in enumerate(options, 1):
-                print(f"  {i}. {o['name']}")
+                say(f"  {i}. {o['program']}")
             try:
-                answer = input("الرقم: ").strip()
+                answer = input("number: ").strip()
                 if answer.isdigit() and 1 <= int(answer) <= len(options):
                     pick = options[int(answer) - 1]
             except (EOFError, OSError):
@@ -251,8 +259,10 @@ def cmd_run(args) -> int:
     compound = len(preview.steps) > 1
     if compound:
         # a sentence with more than one job is shown before anything runs
-        print(plan_mod.render(preview))
-        print()
+        say(f"plan: {len(preview.steps)} steps")
+        for _s in preview.steps:
+            say(f"  step {_s.number}: {_s.kind}")
+        say("")
     targets = [s.text for s in preview.steps] if compound else [args.task]
 
     # command first: a step the machine can do directly never touches a screen
@@ -268,20 +278,20 @@ def cmd_run(args) -> int:
             # old print said "done" either way, which is the worst thing a report
             # can do.
             if not direct.get("ok"):
-                print(f"متعملش: {direct.get('reason') or 'فشل'}")
-                print(f"log: {paths.run_log(out)}")
+                say("not done. The log next to the run says why.")
+                say(f"log: {paths.run_log(out)}")
                 return 1
             done = direct.get("wrote") or (direct.get("stdout") or "").strip()[:200]
             if done:
-                print(f"اتعمل بأمر مباشر: {done}")
+                say(f"done by a direct command: {done}")
             elif direct.get("detached"):
-                print("فتحت البرنامج على الشاشة.")
+                say("opened the program on screen.")
             else:
-                print("اتعمل بأمر مباشر.")
+                say("done by a direct command.")
             ran.append(direct)
             continue
         if compound:
-            print(f"الخطوة دي على الشاشة: {text}")
+            say(f"this step runs on the screen: {text}")
         break          # a screen step runs the agent below, with the whole sentence
     else:
         print(f"log: {paths.run_log(out)}")
@@ -315,7 +325,7 @@ def cmd_run(args) -> int:
         recorder.close()
         if hasattr(raw, "close"):
             raw.close()
-        print(f"\n{'تم' if res.ok else 'لم يكتمل'}: {res.reason}")
+        say("\ndone" if res.ok else "\nnot completed. The log next to the run says why.")
         print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
         return 0 if res.ok else 1
     from .history import open_recorder
@@ -330,7 +340,7 @@ def cmd_run(args) -> int:
     if hasattr(raw, "close"):
         raw.close()
     agent.save(result)
-    print(f"\n{'تم' if result.success else 'لم يكتمل'}: {result.reason}")
+    say("\ndone" if result.success else "\nnot completed. The log next to the run says why.")
     print(f"log: {paths.run_log(out)}")
     return 0 if result.success else 1
 
@@ -918,7 +928,7 @@ def cmd_job(args) -> int:
 def cmd_voice(args) -> int:
     from .voice import Speaker, voice_status
     st = voice_status(os.path.join(ROOT, "models"))
-    print(json.dumps(st, ensure_ascii=False, indent=2))
+    print(json.dumps(st, ensure_ascii=True, indent=2))
     if args.say:
         sp = Speaker(log_path=os.path.join(ROOT, "logs", "voice.jsonl"))
         ok = sp.speak(args.say)
@@ -1292,13 +1302,13 @@ def cmd_ui(args) -> int:
         from . import ui
         from .ui_engine import Engine, machine_status
     except Exception as exc:                      # PySide6 is not installed
-        print("الواجهة محتاجة PySide6. ثبّتها بالأمر:")
-        print("    python -m pip install PySide6-Essentials")
-        print(f"{type(exc).__name__}: {exc}")
+        say("the window needs PySide6. Install it with:")
+        say("    python -m pip install PySide6-Essentials")
+        say(f"{type(exc).__name__}: {exc}")
         return 1
 
     status = machine_status()
-    print(json.dumps(status, ensure_ascii=False, indent=2), flush=True)
+    print(json.dumps(status, ensure_ascii=True, indent=2), flush=True)
     engine = Engine()
 
     if args.shots:
@@ -1366,6 +1376,11 @@ def main(argv: list[str] | None = None) -> int:
     # kills it. It was defined and never called, which is how the frozen selftest
     # died on its own first line.
     _utf8_console()
+    # and nothing non-ASCII may reach the console at all: cmd mangles Arabic, and the
+    # file names taught us that the hard way. The net records what it had to change, so a
+    # line nobody translated fails the suite instead of reaching his screen as mojibake.
+    from .console import install_filter
+    install_filter()
     ap = argparse.ArgumentParser(prog="nyxel", description="Nyxel - local Arabic computer agent, offline")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

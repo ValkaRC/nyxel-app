@@ -773,8 +773,10 @@ class Window(QWidget):
             f"QPushButton{{background:transparent;color:{INK};"
             f"border:1px solid {HAIR_STRONG};border-radius:8px;padding:0 18px;}}"
             f"QPushButton:hover{{border-color:{INK};}}")
-        self.invite.clicked.connect(self.open_enrolment)
+        # nothing reaches enrolment from here any more. The widget stays, disabled and
+        # hidden, so the layout the pictures compare against does not move.
         self.invite.hide()
+        self.invite.setEnabled(False)
         centre.addWidget(self.invite, 0, Qt.AlignHCenter)
         root.addLayout(centre)
 
@@ -811,7 +813,7 @@ class Window(QWidget):
         root.addWidget(self.input_card)
 
         root.addSpacing(7)
-        self.hint = QLabel("الكتابة شغالة دايماً.")
+        self.hint = QLabel("دوس على المايك واتكلم، أو اكتب تحت.")
         self.hint.setFont(f(10.0))
         self.hint.setStyleSheet(f"color:{DIMMER};")
         self.hint.setAlignment(Qt.AlignRight)
@@ -895,15 +897,14 @@ class Window(QWidget):
         if state == "working":
             self.mic_label.setText("اضغط واتكلم")
             self.mic_note.setText("بيسمع من الميكروفون وبيحوّل كلامك لنص على الجهاز.")
-        elif state == "needs_voice":
-            self.mic_label.setText("عايز يسمع صوتك مرة واحدة")
-            self.mic_note.setText("دقيقة واحدة تسجّل فيها عشرين جملة، وبعدها يفهمك من أول مرة.")
         else:
             self.mic_label.setText("الصوت مش متاح على الجهاز ده")
             self.mic_note.setText(_why_arabic(st))
             self.mic_note.setToolTip(" | ".join(
                 x for x in (st.get("mic_why"), st.get("voice_why")) if x))
-        self.invite.setVisible(state == "needs_voice")
+        # enrolment is not on his path: the microphone works without it, so the
+        # invitation is never shown and nothing asks him to record
+        self.invite.setVisible(False)
         lines = []
         if not st.get("model"):
             lines.append("الموديل مش متسطّب: الأوامر المباشرة شغالة، والباقي محتاج الموديل.")
@@ -945,9 +946,8 @@ class Window(QWidget):
 
     # ---------------------------------------------------------------- actions
     def on_mic(self):
-        if self._mic_state() == "needs_voice":
-            self.open_enrolment()
-            return
+        # the microphone listens on the first press, on a machine that has never recorded
+        # anything: enrolment is not on this path, and he said no to it in as many words
         if self._mic_state() != "working" or self.busy:
             # nothing is listening, so nothing may look like it is
             return

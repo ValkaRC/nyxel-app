@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import time
+from .console import ascii_only, say
 import zipfile
 from datetime import datetime
 
@@ -211,23 +212,23 @@ def run_selftest(out_zip: str = "") -> int:
     }}
     results["hardware"] = {"ok": True, "detail": info}
 
-    print("1/5 فحص الجهاز والموديل ...")
+    say("1/5 machine and model ...")
     _model_check(results)
     _translate_check(results)
 
-    print("2/5 فحص الصوت العربي ...")
+    say("2/5 Arabic voice ...")
     _voice_check(results)
 
-    print("3/5 تجربة المسار الكامل على شاشة محاكاة ...")
+    say("3/5 the whole path on a simulated screen ...")
     _sim_check(os.path.join(work, "sim"), results)
 
     if platform.system() == "Windows":
-        print("4/5 فحص قراءة نوافذ ويندوز ...")
+        say("4/5 reading Windows windows ...")
         _windows_check(work, results)
     else:
         results["uia"] = {"ok": None, "detail": "not Windows, skipped"}
 
-    print("5/5 تجهيز الملف ...")
+    say("5/5 writing the file ...")
     with open(os.path.join(work, "report.json"), "w", encoding="utf-8") as fh:
         json.dump(results, fh, ensure_ascii=False, indent=2)
 
@@ -254,19 +255,19 @@ def run_selftest(out_zip: str = "") -> int:
     typing = (results.get("uia.typing_path") or {}).get("detail") or {}
     if typing:
         # one line, in the log, that says how the text got in and what the field held
-        print(f"الكتابة: {typing.get('path') or 'ولا حاجة'} | "
-              f"جربت: {', '.join(typing.get('tried') or []) or '-'} | "
-              f"الحقل فيه: {(typing.get('seen') or '')[:40]}")
+        say(f"typing: {typing.get('path') or 'nothing'} | "
+            f"tried: {', '.join(typing.get('tried') or []) or '-'} | "
+            f"the field held: {ascii_only((typing.get('seen') or '')[:40])}")
     tr = (results.get("model.translates") or {}).get("detail") or {}
     if tr:
         # one line in the log: what the model did with the words, both ways
-        print(f"الترجمة: {', '.join(tr.get('en_terms') or []) or '-'} -> "
-              f"{', '.join(tr.get('en_alt') or []) or 'ولا حاجة'} | "
-              f"{', '.join(tr.get('ar_terms') or []) or '-'} -> "
-              f"{', '.join(tr.get('ar_alt') or []) or 'ولا حاجة'} "
-              f"({tr.get('seconds', 0)} ث)")
-    print(f"\nخلص الفحص. نجح {summary['passed']}، فشل {len(failed)}.")
+        say(f"translation: {', '.join(tr.get('en_terms') or []) or '-'} -> "
+            f"{', '.join(tr.get('en_alt') or []) or 'nothing'} | "
+            f"{ascii_only(', '.join(tr.get('ar_terms') or [])) or '-'} -> "
+            f"{ascii_only(', '.join(tr.get('ar_alt') or [])) or 'nothing'} "
+            f"({tr.get('seconds', 0)} s)")
+    say(f"\ncheck finished. passed {summary['passed']}, failed {len(failed)}.")
     if failed:
-        print("اللي فشل: " + ", ".join(failed))
-    print(f"ابعت الملف ده: {out_zip}")
+        say("failed: " + ", ".join(failed))
+    say(f"send this file back: {out_zip}")
     return 0 if not failed else 1

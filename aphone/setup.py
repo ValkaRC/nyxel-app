@@ -143,6 +143,7 @@ def _has_model(root: str) -> bool:
         return False
 
 
+from .console import say
 def _confirm_download(info: dict) -> bool:
     """Ask before the one big download, with its size in the question.
 
@@ -152,30 +153,33 @@ def _confirm_download(info: dict) -> bool:
     """
     model_mb = int(info.get("download_mb") or 0)
     llama_mb = int(round(LLAMA_BYTES / (1 << 20)))
-    print(f"\nالتنزيل ده محتاج إنترنت مرة واحدة: الموديل {model_mb} ميجا "
-          f"+ برنامج التشغيل {llama_mb} ميجا = حوالي {model_mb + llama_mb} ميجا.")
-    print("البرنامج بيفتح ويشتغل بالأوامر المباشرة من غير الموديل ده خالص.")
+    # the console cannot render Arabic: English here, the size in the question, and the
+    # Arabic explanation in the readme and the window
+    say(f"\nthis download needs the internet once: the model {model_mb} MB "
+        f"+ the runner {llama_mb} MB = about {model_mb + llama_mb} MB.")
+    say("the program opens and works with direct commands without this model at all.")
     try:
-        answer = input("تنزّل الموديل دلوقتي؟ اكتب y أو n: ").strip().lower()
+        answer = input("download the model now? type y or n: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
         return False
     return answer in ("y", "yes", "نعم", "ايوة", "أيوة")
 
 
 def install(root: str, force: bool = False, ask: bool = True) -> int:
-    print("تثبيت الوكيل العربي — أوفلاين بالكامل\n")
+    say("installing the Arabic agent - fully offline\n")
     info = probe(root)
-    print(f"الجهاز: {info['ram_gb']} جيجا رام · {info['cpu_cores']} نواة · {info['os']}")
-    print(f"المستوى المختار: {info['tier_label']}")
+    say(f"this machine: {info['ram_gb']} GB ram, {info['cpu_cores']} cores, {info['os']}")
+    say(f"tier for this machine: {info.get('tier', '')} ({info.get('download_mb', 0)} MB)")
     if ask and (force or not _has_model(root)) and not _confirm_download(info):
-        print("مفيش تنزيل. البرنامج شغال من غيره بالأوامر المباشرة.")
+        say("nothing downloaded. The program works without it, with direct commands.")
         return 0
     try:
         install_llama(root, force)
         model, tier = install_model(root, force)
     except Exception as exc:
-        print(f"\nفشل التثبيت: {exc}")
-        print("اتأكد من الإنترنت في أول مرة بس. بعد كده البرنامج شغال أوفلاين.")
+        say(f"\ninstall failed: {type(exc).__name__}")
+        say("check the internet for this first time only. After that it runs offline.")
+        say(f"log: {os.path.join(root, 'logs')}")
         return 1
     config = {
         "tier": tier.key,
@@ -187,6 +191,6 @@ def install(root: str, force: bool = False, ask: bool = True) -> int:
     import json
     with open(os.path.join(root, "config.json"), "w", encoding="utf-8") as fh:
         json.dump(config, fh, ensure_ascii=False, indent=2)
-    print(f"\nتم. الموديل: {os.path.basename(model)}")
-    print("دلوقتي تقدر تشغل البرنامج من غير إنترنت.")
+    say(f"\ndone. model: {os.path.basename(model)}")
+    say("the program now runs without the internet.")
     return 0

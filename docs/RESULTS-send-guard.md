@@ -752,3 +752,58 @@ The build zip is the artifact with the proof folders removed (`voice-proof`, `gu
 `window-proof`, `confirm-proof`, `mic-proof`, `enrol-shots`, `win-probe`, `demo`, `logs`),
 1,160 files, 288 MB unpacked. Both assets were downloaded again from the public release URL
 with no token and hashed: both match the table.
+
+## One extraction, three defects, and what the probe said
+
+He unzipped `v0.1-test` and every Arabic-named file came out as `ٱ-ٱ+ٱ+ٱ-ٱ èٱ-ô.bat`. Three
+defects came out with it, all the same shape: Arabic written where Windows does not render it.
+
+**1. The file names.** Info-ZIP wrote the entries; Explorer read them as OEM. The fix is not
+an encoding flag to tune, it is to stop naming files in a script the console cannot print:
+`run.bat`, `console.bat`, `install.bat`, `check-device.bat`, `test-device.bat`, `README.txt`.
+Arabic stays inside the readme and inside the window, where it renders. Every reference was
+updated: the readme, the workflow that copies them next to the exe, the launcher test, and
+the two command docs.
+
+The check runs on the archive, not on the tree: the build now stages the shipped folder,
+builds `nyxel-test-build.zip` itself, reads the entry names out of the archive, fails on any
+non-ASCII name, extracts it again with `Expand-Archive` and compares the names the extractor
+gives back. That is the check that would have caught this, and the zip it checks is the file
+that goes to the release.
+
+**2. The console.** cmd writes the active code page, so every Arabic line printed there is
+mojibake for the same reason the names were. The console is English and ASCII only now:
+`aphone/console.py` owns the writer, the five commands the launchers run print English, and
+`install_filter()` sits on stdout as a net that records anything it had to change. A new test
+reads the AST of those five commands and of `setup.py` and `selftest.py` and fails on any
+non-ASCII character in a `print()` or `input()`; a workflow step runs the frozen exe and
+counts non-ASCII bytes in what it printed. Arabic moved to where it renders: the window, the
+readme, the log.
+
+**3. The microphone was gated behind a recording.** `mic_state` asked for a microphone, a
+recogniser *and* an enrolment, and returned `needs_voice` without the third, so pressing the
+microphone opened the enrolment screen instead of listening. The recogniser never needed it:
+with no enrolled model `CommandRunner` runs the shipped checkpoint (`win_base.pt`), and with
+the general folder installed it runs that. He said no to recording forty sentences, and he was
+right to: the gate was in the window, not in the machine.
+
+Fixed in `ui_engine.mic_state` (two states, mic and recogniser, nothing else), `ui.py` (the
+invitation is never shown, the microphone never opens enrolment, the main screen carries
+«دوس على المايك واتكلم، أو اكتب تحت.»), and `proof_window.py`, which used to force
+`enrolled: True` in its status - that is exactly how the gate survived a proof that pressed
+the button. The proof now runs with `enrolled: False` and checks that the microphone listens,
+that the main screen says what to do, and that the enrolment screen never opens.
+
+## What a chat window exposes (run 48931955971)
+
+Before building a sender, the tree question, measured on the Windows runner:
+
+| window | nodes | Edits | named rows | Send button | verdict |
+|---|---|---|---|---|---|
+| a Qt stand-in drawn by `packaging/probe_chat.py` | 15 | 2 (search, message) | 3 («ساره», «ساري», «مريم») | «إرسال» | a real tree |
+| Telegram Desktop, installed and started | 22 | 0 | 0 | none | custom-drawn: 8 unnamed groups, 7 buttons of which only Minimize/Maximize/Close/Start Messaging are named |
+
+So the mechanism is buildable and provable - the recipient can be read back, the two-match
+rule has names to work on, the message box reads back, the Send button is named - and
+Telegram Desktop is out, because there is nothing in its window to read a recipient from.
+WhatsApp Desktop was not installed by the winget call in that run, so it is still unmeasured.

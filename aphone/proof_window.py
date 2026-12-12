@@ -85,7 +85,11 @@ def main(out_dir: str = "window-proof") -> int:
     win = None
     try:
         status = dict(ui_engine.machine_status())
-        status.update({"mic": True, "voice": True, "enrol_ready": True, "enrolled": True})
+        # the machine he has: a microphone and a recogniser, and no recording of his voice
+        # anywhere. This proof used to set enrolled True, which is exactly how a gate that
+        # made him record forty sentences before the microphone would move survived a proof
+        # that pressed the button.
+        status.update({"mic": True, "voice": True, "enrol_ready": True, "enrolled": False})
         engine = ui_engine.Engine()
         source = audioin.WavSource(CLIP) if os.path.isfile(CLIP) else None
         win = ui.Window(engine, status, source=source)
@@ -94,6 +98,13 @@ def main(out_dir: str = "window-proof") -> int:
         settle(app, 600)
 
         check("the window opens with no planner", bool(win.isVisible()))
+        check("the microphone is not gated behind a recording",
+              ui_engine.mic_state(status) == ui_engine.MIC_WORKING,
+              ui_engine.mic_state(status))
+        hint = win.hint.text() or ""
+        check("and the main screen says what to do with it", "المايك" in hint, hint[:80])
+        check("nothing on the main screen asks him to record",
+              not win.invite.isVisible(), "invite hidden")
         check("the shipped ask waits a minute, not the demo's six seconds",
               float(win.answer_deadline) >= 60.0, str(win.answer_deadline))
         said = win.model_line.text() or ""
@@ -157,6 +168,9 @@ def main(out_dir: str = "window-proof") -> int:
         poll.stop()
 
         check("a spoken order reaches the question", seen["dialog"], seen["clicked"])
+        check("and the microphone never opened the enrolment screen",
+              getattr(win, "enrol_screen", None) is None,
+              str(getattr(win, "enrol_screen", None)))
         still = len(closer.targets("notepad.exe"))
         check("and a no leaves Notepad where it was", still >= after and still > 0,
               f"{after} -> {still}")

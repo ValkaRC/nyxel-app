@@ -215,19 +215,18 @@ MIC_UNAVAILABLE = "unavailable"
 def mic_state(status: dict) -> str:
     """What the microphone button may claim, from what the machine reported.
 
-    Three states, and "working" is the only one that may move: it needs a microphone, a
-    recogniser and an enrolment, all three read from the machine. A button that looks like it
-    is listening when nothing is listening is a lie the pictures would carry, so the rule
-    lives here where it can be tested without a window.
+    Two states. "working" needs a microphone and a recogniser, both read from the machine,
+    and nothing else. Enrolment was never a condition for the recogniser: with no enrolled
+    model it runs the shipped checkpoint, and with the general folder installed it runs
+    that. Requiring a recording was a gate in the window, not a limit of the machine, and it
+    made the program unusable for someone who does not want to record forty sentences.
+
+    MIC_NEEDS_VOICE stays named so an older caller does not break on the name, but nothing
+    returns it any more, and the tests say so.
     """
     st = status or {}
     if not st.get("mic") or not st.get("voice"):
         return MIC_UNAVAILABLE
-    if st.get("enrol_ready") is False:
-        # enrolling is the way out, and it is not here: do not invite him to it
-        return MIC_UNAVAILABLE
-    if not st.get("enrolled"):
-        return MIC_NEEDS_VOICE
     return MIC_WORKING
 
 

@@ -176,7 +176,7 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item packaging\*.bat dist\nyxel\
-          Copy-Item packaging\اقرا-الأول.txt dist\nyxel\
+          Copy-Item packaging\README.txt dist\nyxel\
           Get-ChildItem dist\nyxel | Select-Object Name, Length
 
       - name: Pictures of the window, from the frozen exe
@@ -532,10 +532,100 @@ jobs:
             Get-Content dist\nyxel\demo\steps.json -Raw
           }
 
+      - name: The console he will see, and whether it is ASCII
+        # cmd mangles Arabic: the same defect that turned the file names into mojibake
+        # would turn every line of this output into it. So the console speaks English,
+        # and this step reads what the frozen exe actually printed, byte by byte.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $bad = @()
+          $runs = @(
+            @('doctor'),
+            @('voice'),
+            @('run', 'افتح المفكرة'),
+            @('run', 'ابعت رساله لساره')
+          )
+          foreach ($cmd in $runs) {
+            $name = ($cmd -join ' ')
+            $out = Join-Path $env:TEMP ("console-" + $cmd[0] + "-" + [guid]::NewGuid().ToString('N') + ".txt")
+            & dist\nyxel\nyxel.exe @cmd *> $out
+            $code = $LASTEXITCODE
+            $text = Get-Content $out -Raw -Encoding UTF8
+            if ($null -eq $text) { $text = "" }
+            $non = [regex]::Matches($text, '[^\x00-\x7F]')
+            "--- $name : exit $code, $($non.Count) non-ASCII characters, $($text.Length) characters"
+            if ($non.Count -gt 0) {
+              $bad += $name
+              ($text -split "`n" | Where-Object { $_ -match '[^\x00-\x7F]' } | Select-Object -First 5)
+            }
+          }
+          if ($bad.Count -gt 0) { throw "the console printed non-ASCII for: $($bad -join '; ')" }
+          "every command the launchers run printed ASCII only"
+
+      - name: The release zip, and what its entry names are
+        # The names are the bug this step exists for: the zip that shipped had Arabic file
+        # names, Explorer read them as OEM, and every launcher he was told to click came out
+        # as mojibake. So the archive is built here, its entry names are read from the
+        # archive itself, and Windows' own extractor is asked to give them back.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $stage = 'release-stage'
+          Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item -Recurse -Force dist\nyxel\* $stage
+          foreach ($d in @('voice-proof', 'guard-proof', 'window-proof', 'confirm-proof',
+                           'mic-proof', 'enrol-shots', 'win-probe', 'demo', 'logs')) {
+            Remove-Item -Recurse -Force (Join-Path $stage $d) -ErrorAction SilentlyContinue
+          }
+          Remove-Item -Force (Join-Path $stage 'a.zip') -ErrorAction SilentlyContinue
+          $zip = 'nyxel-test-build.zip'
+          Remove-Item -Force $zip -ErrorAction SilentlyContinue
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $a = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          $names = @($a.Entries | ForEach-Object { $_.FullName })
+          $a.Dispose()
+          "zip: $([math]::Round((Get-Item $zip).Length/1MB,1)) MB, $($names.Count) entries"
+          $nonAscii = @($names | Where-Object { $_ -match '[^\x00-\x7F]' })
+          "non-ASCII entry names: $($nonAscii.Count)"
+          if ($nonAscii.Count -gt 0) {
+            $nonAscii | Select-Object -First 8
+            throw "the shipped zip has non-ASCII entry names"
+          }
+          # the extractor Windows itself uses, asked to give the names back
+          $rt = 'release-check'
+          Remove-Item -Recurse -Force $rt -ErrorAction SilentlyContinue
+          Expand-Archive -Path $zip -DestinationPath $rt -Force
+          $base = (Resolve-Path $rt).Path.Length + 1
+          $fromZip = @(Get-ChildItem $rt -Recurse -File | ForEach-Object { $_.FullName.Substring($base) })
+          $sbase = (Resolve-Path $stage).Path.Length + 1
+          $inTree = @(Get-ChildItem $stage -Recurse -File | ForEach-Object { $_.FullName.Substring($sbase) })
+          $missing = @($inTree | Where-Object { $fromZip -notcontains $_ })
+          "round trip: $($inTree.Count) files in, $($fromZip.Count) out, $($missing.Count) different"
+          if ($missing.Count -gt 0) {
+            $missing | Select-Object -First 8
+            throw "the extractor gave back different names"
+          }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "sha256 $hash"
+          "size $((Get-Item $zip).Length)"
+
       - name: Keep the built folder
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nyxel-windows-${{ github.sha }}
           path: dist/nyxel
+          if-no-files-found: warn
+
+      - name: Keep the release zip
+        if: always() && hashFiles('nyxel-test-build.zip') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxel-release-zip
+          path: nyxel-test-build.zip
           if-no-files-found: warn

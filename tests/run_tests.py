@@ -1819,7 +1819,8 @@ def test_cli_commands():
         rc, out = run(cli.cmd_run, task="اكتب في المفكرة: عقد اجتماع الخميس", message="", contact="",
                       device="windows", dry_run=False, yes=True, threads=0, max_steps=3,
                       no_command=False, no_retrieval=False)
-        check("run takes the command path and says so", rc == 0 and "أمر مباشر" in out, out[:80])
+        check("run takes the command path and says so",
+              rc == 0 and "done by a direct command" in out, out[:80])
         notes = os.path.join(cli.LOG_DIR, "")
         wrote = []
         for dirpath, _dirs, files in os.walk(cli.LOG_DIR):
@@ -1832,7 +1833,8 @@ def test_cli_commands():
         rc, out = run(cli.cmd_run, task="اكتب في المفكرة: عقد اجتماع الخميس واكتب في المفكرة: بند تاني",
                       message="", contact="", device="windows", dry_run=False, yes=True, threads=0,
                       max_steps=3, no_command=False, no_retrieval=False)
-        check("a compound task shows its plan first", "الخطة" in out and "2." in out, out[:80])
+        check("a compound task shows its plan first",
+              "plan: 2 steps" in out and "step 2" in out, out[:120])
         files = []
         for dirpath, _dirs, fs in os.walk(cli.LOG_DIR):
             files += [os.path.join(dirpath, f) for f in fs if f.endswith(".txt")]
@@ -2921,7 +2923,7 @@ def test_the_model_a_user_downloads():
           info.get("tier_by_ram") == "mid", str(info.get("tier_by_ram")))
 
     readme = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                          "packaging", "اقرا-الأول.txt")
+                          "packaging", "README.txt")
     text = open(readme, encoding="utf-8-sig").read() if os.path.exists(readme) else ""
     check("the README ships with the build", bool(text))
     missing = []
@@ -4894,34 +4896,53 @@ def test_ui_engine_and_the_microphone_button():
           getattr(ui_engine, "BASE_VOCAB", "") == "vocab.json",
           str(getattr(ui_engine, "BASE_VOCAB", "")))
 
-    # the button's rule: "working" needs all three, read from the machine
+    # the button's rule: a microphone and a recogniser, and nothing else. It used to
+    # need a recording too, and that is what made the program unusable on his machine.
     check("nothing known is not working",
           ui_engine.mic_state({}) == ui_engine.MIC_UNAVAILABLE)
     check("a microphone with no recogniser is not working",
           ui_engine.mic_state({"mic": True, "voice": False, "enrolled": True})
           == ui_engine.MIC_UNAVAILABLE)
-    check("both but no enrolment asks for the voice first",
+    check("a microphone and a recogniser, with no recording at all, is working",
           ui_engine.mic_state({"mic": True, "voice": True, "enrolled": False})
-          == ui_engine.MIC_NEEDS_VOICE)
-    check("all three is working",
+          == ui_engine.MIC_WORKING)
+    check("and so is one that never had the question asked",
+          ui_engine.mic_state({"mic": True, "voice": True}) == ui_engine.MIC_WORKING)
+    check("all three is still working",
           ui_engine.mic_state({"mic": True, "voice": True, "enrolled": True})
           == ui_engine.MIC_WORKING)
-    check("with no way to enrol, the button does not invite him to enrol",
-          ui_engine.mic_state({"mic": True, "voice": True, "enrolled": False,
-                               "enrol_ready": False}) == ui_engine.MIC_UNAVAILABLE)
-    for missing in ("mic", "voice", "enrolled"):
-        full = {"mic": True, "voice": True, "enrolled": True}
+    check("nothing returns needs_voice any more",
+          all(ui_engine.mic_state(x) != ui_engine.MIC_NEEDS_VOICE for x in (
+              {}, {"mic": True, "voice": True},
+              {"mic": True, "voice": True, "enrolled": False},
+              {"mic": True, "voice": True, "enrol_ready": False})))
+    for missing in ("mic", "voice"):
+        full = {"mic": True, "voice": True, "enrolled": False}
         full[missing] = False
         check(f"without {missing} the button never says working",
               ui_engine.mic_state(full) != ui_engine.MIC_WORKING)
+
+    # the window is the second surface, and it is checked as a file here because
+    # enrol.py imports Qt at module scope; the frozen build presses the button itself
+    win_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    on_mic = win_src.split("def on_mic", 1)[1].split("\n    def ", 1)[0] if "def on_mic" in win_src else ""
+    check("pressing the microphone never opens the enrolment screen",
+          bool(on_mic) and "open_enrolment" not in on_mic, on_mic[:80].replace("\n", " "))
+    check("the invitation to record is never shown",
+          "self.invite.setVisible(False)" in win_src)
+    check("and the main screen says what to do with the microphone",
+          "دوس على المايك واتكلم" in win_src)
+    proof_src = open(os.path.join(here, "aphone", "proof_window.py"), encoding="utf-8").read()
+    check("the window proof runs on a machine that has recorded nothing",
+          '"enrolled": False' in proof_src)
 
     st = ui_engine.machine_status()
     for key in ("model", "model_file", "mic", "voice", "enrolled", "root",
                 "model_error", "mic_why", "voice_why"):
         check(f"machine_status reports {key}", key in st, str(sorted(st)))
     check("on a machine with no microphone the button is not working",
-          ui_engine.mic_state(st) != ui_engine.MIC_WORKING or st["mic"] and st["voice"]
-          and st["enrolled"], str(st))
+          ui_engine.mic_state(st) != ui_engine.MIC_WORKING or bool(st["mic"] and st["voice"]),
+          str(st))
     check("the status is JSON-serialisable, because the log prints it",
           isinstance(json.dumps(st), str))
 
@@ -6665,17 +6686,88 @@ def test_a_send_needs_a_contact_and_always_asks():
 def test_the_launchers_never_install_by_themselves():
     print("launchers: no silent download, and one that opens the window")
     pack = os.path.join(HERE, "packaging")
-    run_bat = open(os.path.join(pack, "تشغيل.bat"), encoding="utf-8").read()
+    run_bat = open(os.path.join(pack, "console.bat"), encoding="utf-8").read()
     # the first double-click used to run the installer: gigabytes, behind a link that
     # said 114 MB. A launcher that downloads without being asked is a defect.
-    check("the order launcher never installs anything", "install" not in run_bat, "run launcher")
+    # the launcher may *mention* the installer, it may not run it: the line that
+    # downloads is "nyxel.exe install", and that line must not be in a launcher he
+    # double-clicks by accident
+    check("the order launcher never runs the installer",
+          "nyxel.exe install" not in run_bat, "run launcher")
     check("and it points at the optional step instead",
-          "تثبيت.bat" in run_bat)
-    win_bat = os.path.join(pack, "افتح-الشاشة.bat")
+          "install.bat" in run_bat)
+    win_bat = os.path.join(pack, "run.bat")
     check("the window launcher exists", os.path.isfile(win_bat), win_bat)
     body = open(win_bat, encoding="utf-8").read() if os.path.isfile(win_bat) else ""
     check("it opens the window", "nyxel.exe ui" in body)
     check("and it downloads nothing", "install" not in body)
+
+
+def test_the_console_speaks_ascii():
+    print("console: English and ASCII only, because cmd mangles Arabic")
+    import ast
+    import re as _re
+    from aphone import console
+
+    arabic = _re.compile(r"[\u0600-\u06FF]")
+
+    # the writer: a line it cannot print is replaced and recorded, never emitted
+    console.clear()
+    line = console.say("مرحبا")
+    check("say() never emits a non-ASCII byte", line.isascii(), line)
+    check("and it records what it had to change", console.leaks() == ["مرحبا"],
+          str(console.leaks()))
+    console.clear()
+
+    # the net: a print() nobody translated still cannot reach the console
+    import io as _io
+    buf = _io.StringIO()
+    stream = console.install_filter(_io.StringIO())
+    stream.write("ok\n")
+    stream.write("مرحبا\n")
+    check("the filter passes ASCII through", stream._inner.getvalue().startswith("ok"),
+          stream._inner.getvalue()[:20])
+    check("and replaces what it cannot print", "?" in stream._inner.getvalue())
+    check("recording the line it changed", any("مرحبا" in x for x in console.leaks()),
+          str(console.leaks()))
+    console.clear()
+
+    # the shipped commands: every print and input on their path is ASCII
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cli_path = os.path.join(here, "aphone", "cli.py")
+    src = open(cli_path, encoding="utf-8").read()
+    tree = ast.parse(src)
+    shipped = {"cmd_doctor", "cmd_run", "cmd_install", "cmd_ui", "_confirm_dialog",
+               "_command_path"}
+    offenders = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name not in shipped:
+            continue
+        for call in ast.walk(node):
+            if isinstance(call, ast.Call) and getattr(call.func, "id", None) in ("print", "input"):
+                seg = ast.get_source_segment(src, call) or ""
+                if arabic.search(seg):
+                    offenders.append(f"{node.name}:{call.lineno}")
+    check("the five commands the launchers run print ASCII only", not offenders,
+          ", ".join(offenders[:6]))
+
+    for name in ("setup.py", "selftest.py"):
+        mod = ast.parse(open(os.path.join(here, "aphone", name), encoding="utf-8").read())
+        bad = []
+        for call in ast.walk(mod):
+            if isinstance(call, ast.Call) and getattr(call.func, "id", None) in ("print", "input"):
+                seg = ast.get_source_segment(
+                    open(os.path.join(here, "aphone", name), encoding="utf-8").read(), call) or ""
+                if arabic.search(seg):
+                    bad.append(str(call.lineno))
+        check(f"{name} prints ASCII only", not bad, ", ".join(bad[:6]))
+
+    check("the entry point installs the net before argparse can print",
+          "install_filter()" in src)
+    check("and the console module is what writes the lines",
+          "from .console import say" in src)
 
 
 def test_the_installer_asks_with_the_size_first():
@@ -6953,6 +7045,7 @@ def main():
     T(test_system_actions)
     T(test_schema_surface)
     T(test_the_launchers_never_install_by_themselves)
+    T(test_the_console_speaks_ascii)
     T(test_the_installer_asks_with_the_size_first)
     T(test_the_window_speaks_before_it_listens)
     T(test_the_no_planner_proof_and_the_window_launcher_agree)
