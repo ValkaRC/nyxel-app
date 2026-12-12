@@ -563,6 +563,10 @@ jobs:
           }
           if ($bad.Count -gt 0) { throw "the console printed non-ASCII for: $($bad -join '; ')" }
           "every command the launchers run printed ASCII only"
+          # the last of those commands exits 1 on purpose (a send is not built yet), and
+          # GitHub's wrapper exits with the script's last native code: this step's verdict
+          # is the count above, not that code
+          exit 0
 
       - name: The release zip, and what its entry names are
         # The names are the bug this step exists for: the zip that shipped had Arabic file

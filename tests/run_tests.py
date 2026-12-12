@@ -6764,6 +6764,9 @@ def test_the_console_speaks_ascii():
                     bad.append(str(call.lineno))
         check(f"{name} prints ASCII only", not bad, ", ".join(bad[:6]))
 
+    ui_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    check("a screenshot is named in ASCII, whatever language the order was",
+          "c.isascii() and c.isalnum()" in ui_src)
     check("the entry point installs the net before argparse can print",
           "install_filter()" in src)
     check("and the console module is what writes the lines",

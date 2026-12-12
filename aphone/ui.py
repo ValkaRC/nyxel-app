@@ -1685,8 +1685,14 @@ def run_shots(engine, status: dict, out_dir: str, tasks=(), settle_ms: int = 900
 
 
 def _slug(text: str) -> str:
-    keep = [c for c in text.strip()[:24] if c.isalnum()]
-    return "".join(keep)[:16] or "step"
+    """An ASCII name for a picture, whatever language the order was in.
+
+    `isalnum()` is true for Arabic letters, and that is how two screenshots in the shipped
+    zip ended up with Arabic names and arrived on his machine as mojibake. The names of the
+    files in the build are ASCII on purpose; the Arabic stays inside the picture.
+    """
+    keep = [c for c in text.strip()[:24] if c.isascii() and c.isalnum()]
+    return "".join(keep)[:16].lower() or "step"
 
 
 def _settle(app, ms: int):
