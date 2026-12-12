@@ -6872,6 +6872,14 @@ def test_the_endpointer_cuts_on_silence_and_keeps_the_words():
                            "aphone", "models", "silero_vad.onnx")
     check("the VAD ships inside the package, not in an ignored models folder",
           os.path.isfile(carried), carried)
+    try:
+        import onnxruntime  # noqa: F401
+        have_runtime = True
+    except Exception:                                    # noqa: BLE001
+        have_runtime = False
+    check("the runtime the VAD needs is installed", have_runtime, "onnxruntime")
+    if not have_runtime:
+        return
     found = live.vad_path()
     check("the VAD model is found where the build keeps it", bool(found), found[-40:])
     if not found:

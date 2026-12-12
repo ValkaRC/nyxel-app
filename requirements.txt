@@ -6,3 +6,5 @@ sounddevice>=0.4.6
 
 PySide6-Essentials>=6.6
 numpy>=1.24
+# the live microphone's VAD, and the closed-vocabulary decoder's ONNX path
+onnxruntime>=1.16
