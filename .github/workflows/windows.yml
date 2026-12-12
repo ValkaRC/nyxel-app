@@ -359,6 +359,22 @@ jobs:
           Get-Content dist\nyxel\window-proof\window-proof.json -Raw -ErrorAction SilentlyContinue
           if ($code -ne 0) { exit $code }
 
+      - name: The VAD model beside the exe, where nothing can miss it
+        # the live microphone needs silero_vad.onnx. faster-whisper carries it, but a frozen
+        # build does not keep the package where `__file__` says, and the first build of this
+        # feature died with "no VAD model in this build" while the file was inside the zip.
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force -Path dist\nyxel\models | Out-Null
+          $vad = Get-ChildItem -Path . -Recurse -Filter 'silero_vad*.onnx' -ErrorAction SilentlyContinue |
+                 Select-Object -First 1
+          if (-not $vad) { throw "no silero_vad onnx in the installed packages" }
+          Copy-Item $vad.FullName -Destination dist\nyxel\models\silero_vad.onnx -Force
+          "vad: $($vad.FullName) -> dist\nyxel\models\silero_vad.onnx ($([math]::Round($vad.Length/1KB)) KB)"
+          Get-ChildItem dist\nyxel\models | Select-Object Name, Length
+
       - name: The microphone that stays open, measured
         if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
         shell: pwsh

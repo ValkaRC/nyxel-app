@@ -15,11 +15,18 @@ seconds between the last speech he produced and the moment the utterance is clos
 from __future__ import annotations
 
 import os
+import sys
 import time
 import wave
 from dataclasses import dataclass, field
 
 import numpy as np
+
+try:
+    from .paths import app_root
+    ROOT = app_root()
+except Exception:                                        # noqa: BLE001
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 RATE = 16000
 CHUNK = 512                     # silero v5/v6 window: 512 samples at 16 kHz
@@ -27,23 +34,48 @@ CONTEXT = 64                    # samples of the previous chunk the model also s
 FRAME_SECONDS = CHUNK / RATE    # 0.032 s
 
 
-def vad_path() -> str:
-    """The VAD model inside the copy of faster-whisper this build carries.
+def _first_vad(folder: str) -> str:
+    try:
+        for name in sorted(os.listdir(folder)):
+            if name.startswith("silero_vad") and name.endswith(".onnx"):
+                return os.path.join(folder, name)
+    except OSError:
+        pass
+    return ""
 
-    It ships with the recogniser, so a machine that can hear him at all already has it.
-    An override exists for a proof that wants to point at a file.
+
+def vad_path() -> str:
+    """The VAD model this build carries, wherever the freeze put it.
+
+    It ships inside faster-whisper, so a machine that can hear him at all already has it.
+    A frozen build does not keep the package where `__file__` says, so the bundle root is
+    asked first - that is the path the frozen exe needs, and asking only the package path is
+    how the first build of this feature died with "no VAD model in this build" while the
+    file was sitting inside the zip.
     """
     override = os.environ.get("NYXEL_VAD", "")
     if override and os.path.isfile(override):
         return override
+    roots = []
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass:
+        roots.append(os.path.join(meipass, "faster_whisper", "assets"))
+        roots.append(os.path.join(meipass, "assets"))
+    # a frozen onedir keeps the bundle beside the exe: ask there too, without trusting a
+    # single convention for where the bundle root is
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    roots.append(os.path.join(exe_dir, "_internal", "faster_whisper", "assets"))
     try:
         import faster_whisper
-        base = os.path.join(os.path.dirname(os.path.abspath(faster_whisper.__file__)), "assets")
-        for name in sorted(os.listdir(base)):
-            if name.startswith("silero_vad") and name.endswith(".onnx"):
-                return os.path.join(base, name)
+        here = os.path.dirname(os.path.abspath(getattr(faster_whisper, "__file__", "") or ""))
+        roots.append(os.path.join(here, "assets"))
     except Exception:                                    # noqa: BLE001
-        return ""
+        pass
+    roots.append(os.path.join(ROOT, "models"))
+    for folder in roots:
+        found = _first_vad(folder)
+        if found:
+            return found
     return ""
 
 
