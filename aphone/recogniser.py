@@ -206,7 +206,7 @@ class WhisperRecogniser(Recogniser):
             heard.text = ""
             heard.act = False
             heard.needs_confirm = False
-            heard.message = "معلش، مفهمتش. تقولها تاني؟"
+            heard.message = "معلش، مفهمتش."
             return heard
         kind, slots = _action_of(words)
         heard.action = (kind, dict(slots or {}))
@@ -234,7 +234,7 @@ class WhisperRecogniser(Recogniser):
             heard.text = ""
             heard.act = False
             heard.needs_confirm = False
-            heard.message = "مش متأكد سمعت إيه، ممكن تقولها تاني؟"
+            heard.message = "مش متأكد سمعت إيه."
             return heard
         if twin:
             # asked, never acted on: nothing is handed to the engine

@@ -163,6 +163,42 @@ def main(out_dir: str = "live-proof") -> int:
     silent = live.feed(np.zeros(int(3.0 * live.RATE), dtype=np.float32), ep)
     check("silence alone produces nothing", not silent, f"{len(silent)} utterances in 3 s")
 
+    # --- the capture defect that cost him an hour: a device that delivers zeros, and a
+    # window that must say so instead of «مفهمتش»
+    capture_row: dict = {}
+    stream = live.LiveStream(lambda utt: None)
+    stream.samplerate = live.RATE
+    zeros = np.zeros(live.CHUNK * 130, dtype=np.float32)          # 4.2 s of nothing
+    levels = []
+    for i in range(0, len(zeros) - live.CHUNK + 1, live.CHUNK):
+        stream._on_audio(zeros[i:i + live.CHUNK].reshape(-1, 1), live.CHUNK, None, "")
+        levels.append(stream.level_dbfs)
+    dead_line = stream.problem()
+    check("a stream of exact zeros is reported as a dead capture, not as his speech",
+          bool(dead_line) and "صوت" in dead_line and "ويندوز" in dead_line, dead_line[:80])
+    check("and the meter reads it at the floor", max(levels) <= -100.0, f"{max(levels)} dB")
+
+    voice = live.LiveStream(lambda utt: None)
+    voice.samplerate = live.RATE
+    clip = live.read_wav(os.path.join(CLIP_DIR, "c06.wav"))
+    spoken = np.concatenate([clip, np.zeros(int(1.0 * live.RATE), dtype=np.float32)])
+    spoken_levels = []
+    for i in range(0, len(spoken) - live.CHUNK + 1, live.CHUNK):
+        voice._on_audio(spoken[i:i + live.CHUNK].reshape(-1, 1), live.CHUNK, None, "")
+        spoken_levels.append(voice.level_dbfs)
+    queued = []
+    while not voice.queue.empty():
+        queued.append(voice.queue.get_nowait())
+    capture_row = {"dead_meter_dbfs": max(levels), "voice_meter_dbfs": max(spoken_levels),
+                   "dead_line": dead_line, "utterances_queued": len(queued),
+                   "silent_seconds": stream.silent_seconds}
+    check("a real voice moves the meter off the floor", max(spoken_levels) > -60.0,
+          f"{max(spoken_levels)} dB")
+    check("and the sentence it heard reached the queue the worker reads",
+          len(queued) == 1, f"{len(queued)} utterances")
+    check("the device list is readable, so a wrong microphone can be named",
+          isinstance(live.input_devices(), list))
+
     # --- which checkpoint the window says it is using
     line = ui_engine.listening_line()
     check("the window names the checkpoint it will use", bool(line) and len(line) > 10, line[:70])
@@ -178,6 +214,7 @@ def main(out_dir: str = "live-proof") -> int:
         "rows": rows,
         "long_sentence": long_row,
         "quiet_voice": quiet_row,
+        "capture": capture_row,
         "checks": checks,
         "passed": sum(1 for c in checks if c["ok"]),
         "failed": [c["check"] for c in checks if not c["ok"]],

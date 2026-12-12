@@ -251,6 +251,17 @@ def unsure_headline(heard) -> str:
     return "معلش، مفهمتش"
 
 
+class _DeliveringSource:
+    """Records from the first input that delivers sound, so a dead default is not fatal."""
+
+    def __init__(self, live_mod, seconds: float = 3.0):
+        self.live = live_mod
+        self.seconds = seconds
+
+    def record(self, seconds: float | None = None) -> str:
+        return self.live.record_any(float(seconds or self.seconds))
+
+
 def listen_once(status: dict | None = None, source=None, recogniser=None,
                 runner=None, phrases=None) -> dict:
     """One press of the microphone: record, recognise, and report the verdict.
@@ -265,8 +276,10 @@ def listen_once(status: dict | None = None, source=None, recogniser=None,
         return {"ok": False, "state": state, "wav": "", "verdict": None,
                 "why": voice_sentence(st) or "الصوت مش جاهز دلوقتي"}
     if source is None:
-        from .audioin import default_source
-        source = default_source()
+        # a device that hands back zeros is not a man who said nothing: record from the
+        # first input that delivers sound, and only fall back to the plain recorder
+        from . import live as live_mod
+        source = _DeliveringSource(live_mod)
     try:
         wav = source.record()
         # the same lift the live path applies: a distant microphone must not be the reason
@@ -279,6 +292,17 @@ def listen_once(status: dict | None = None, source=None, recogniser=None,
     except Exception as exc:                            # noqa: BLE001
         return {"ok": False, "state": state, "wav": "", "verdict": None,
                 "why": f"مقدرتش أسجّل: {type(exc).__name__}: {exc}"}
+    # a recording that is exactly zeros is not a whisper: on Windows a blocked microphone
+    # opens, records, and hands back nothing, and calling that "مفهمتش" blames his speech
+    try:
+        from .live import file_is_dead
+        if file_is_dead(wav):
+            return {"ok": False, "state": state, "wav": wav, "verdict": None,
+                    "heard": None, "dead": True,
+                    "why": ("المايك سجّل سكوت كامل. ويندوز ممكن يكون مانع البرنامج: "
+                            "الإعدادات > الخصوصية > الميكروفون.")}
+    except Exception:                                    # noqa: BLE001
+        pass
     try:
         if recogniser is None and runner is not None:
             # an old caller handing a bare client: wrap it, do not know its type

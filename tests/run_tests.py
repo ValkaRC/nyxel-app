@@ -6987,7 +6987,11 @@ def test_the_window_speaks_before_it_listens():
     check("the repeat prompt is spoken", "self._say(said)" in src, "ui.py")
     check("and so is the nothing-was-done line",
           '_nothing_done(state["reply"])' in src, "ui.py")
-    check("the doubt line is spoken as well", 'self._say(f"{head}، {msg}")' in src, "ui.py")
+    # the doubt line used to be «تقولها تاني؟», which he refused; a miss is now the words it
+    # heard offered back as the action, and a capture that delivered nothing is said plainly.
+    # Both are still spoken: the offer through ask()'s own label, the other one directly.
+    check("the nothing-arrived line is spoken as well",
+          'self._say("مسمعتش حاجة")' in src, "ui.py")
     ask_src = src[src.index("    def ask(self, category"):src.index("    def _note_answer")]
     check("the question is spoken before the first listen",
           ask_src.index("self._say(label)") < ask_src.index("        listen()"))
@@ -8841,3 +8845,159 @@ if __name__ == "__main__":
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(_code)
+
+
+def test_the_capture_path_names_the_microphone_and_never_blames_him():
+    """The hour he lost: the app opened one input, got zeros, and said «مفهمتش».
+
+    Every check here is on the shipped path: the device list, the rate a device will
+    accept, the meter, the dead-stream sentence, and the window that has to print the
+    words it heard.
+    """
+    print("capture: the device is named, a dead stream is called a dead stream, the words are shown")
+    import tempfile
+    import numpy as np
+    from aphone import live, ui_engine
+
+    class FakeDev:
+        def __init__(self, name, ins, default_rate=48000):
+            self._name = name
+            self.max_input_channels = ins
+            self.default_samplerate = default_rate
+            self.index = 0
+        def get(self, key, default=None):
+            return {"name": self._name, "max_input_channels": self.max_input_channels,
+                    "default_samplerate": self.default_samplerate,
+                    "index": self.index}.get(key, default)
+
+    class FakeSD:
+        """Two microphones, one of which only runs at 48 kHz, and one output."""
+        def __init__(self, refuse_16k=(1,)):
+            self.devices = [FakeDev("Headset Mic", 1), FakeDev("Webcam Mic", 1),
+                            FakeDev("Speakers", 0)]
+            for i, d in enumerate(self.devices):
+                d.index = i
+            self.refuse = set(refuse_16k)
+            self.default = type("D", (), {"device": (0, -1)})()
+        def query_devices(self, index=None, kind=None):
+            if index is None:
+                return self.devices
+            return self.devices[int(index)]
+        def check_input_settings(self, device=None, samplerate=None, channels=1,
+                                 dtype="float32"):
+            if samplerate == 16000 and device in self.refuse:
+                raise ValueError("Invalid sample rate")
+            return None
+
+    sd = FakeSD()
+    found = live.input_devices(sd)
+    check("every input is listed, and the output device is not one of them",
+          [d["name"] for d in found] == ["Headset Mic", "Webcam Mic"],
+          str([d["name"] for d in found]))
+    check("the default input is marked as the default",
+          [d["default"] for d in found] == [True, False], str([d["default"] for d in found]))
+
+    check("a device that takes 16 kHz is asked for 16 kHz",
+          live.pick_rate(sd, 0) == 16000, str(live.pick_rate(sd, 0)))
+    check("a device that refuses 16 kHz is opened at its own rate instead",
+          live.pick_rate(sd, 1) == 48000, str(live.pick_rate(sd, 1)))
+
+    tone48 = (np.sin(np.linspace(0, 400, 4800)) * 0.4).astype(np.float32)
+    back = live.resample(tone48, 48000)
+    check("48 kHz audio comes back at 16 kHz, one third as long",
+          abs(len(back) - 1600) <= 2, f"{len(back)} samples")
+    check("and it still carries the signal, not silence",
+          float(np.abs(back).max()) > 0.3, str(float(np.abs(back).max())))
+
+    # a recording that is exactly zeros is a device fault, and it is named as one
+    check("exact zeros are a dead capture", live.looks_dead(np.zeros(1600, np.float32)))
+    check("a quiet voice is not", not live.looks_dead(tone48 * 0.01))
+    dead_wav = os.path.join(tempfile.mkdtemp(), "dead.wav")
+    live.write_wav(np.zeros(16000, np.float32), dead_wav)
+    check("a wav of zeros is a dead capture", live.file_is_dead(dead_wav))
+    good_wav = os.path.join(tempfile.mkdtemp(), "good.wav")
+    live.write_wav(tone48, good_wav)
+    check("a wav with sound in it is not", not live.file_is_dead(good_wav))
+
+    # the one-shot path: a dead recording is reported as the microphone, never as his speech
+    st = {"mic": True, "voice": True, "enrol_ready": True, "enrolled": False}
+
+    class Wav:
+        def __init__(self, path):
+            self.path = path
+        def record(self, seconds=None):
+            return self.path
+
+    class Never:
+        def listen(self, path):
+            raise AssertionError("the recogniser must not be asked to read silence")
+
+    got = ui_engine.listen_once(st, source=Wav(dead_wav), recogniser=Never())
+    why = str(got.get("why") or "")
+    check("a dead recording is refused before any recogniser sees it", got.get("ok") is False)
+    check("and the reason names the microphone, not his speech",
+          "المايك" in why and "مفهمتش" not in why, why[:80])
+    check("with the setting he can change, by name",
+          "الخصوصية" in why or "الميكروفون" in why, why[:80])
+    check("and the recording is flagged as dead, not merely empty", got.get("dead") is True)
+
+    # the stream: the meter follows the buffer, and the endpointer gets that same buffer
+    said = []
+    stream = live.LiveStream(said.append)
+    stream.samplerate = 16000
+    silence = np.zeros(live.CHUNK * 120, dtype=np.float32)      # 3.8 s of nothing
+    for i in range(0, len(silence), live.CHUNK):
+        stream._on_audio(silence[i:i + live.CHUNK].reshape(-1, 1), live.CHUNK, None, "")
+    check("the meter reads exact zeros as no signal", stream.level_dbfs <= -100.0,
+          str(stream.level_dbfs))
+    check("and the stream knows how long it has been silent", stream.silent_seconds >= 1.0,
+          str(stream.silent_seconds))
+    problem = stream.problem()
+    check("the window can say the microphone is receiving nothing",
+          "صوت" in problem and ("ويندوز" in problem or "الخصوصية" in problem), problem[:80])
+
+    clip = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "test_wavs", "check", "c06.wav")
+    if os.path.isfile(clip):
+        voice = live.read_wav(clip)
+        voiced = live.LiveStream(said.append)
+        voiced.samplerate = 16000
+        peak_in = float(np.abs(voice).max())
+        spoken = np.concatenate([voice, np.zeros(live.RATE, np.float32)])
+        levels = []
+        for i in range(0, len(spoken) - live.CHUNK + 1, live.CHUNK):
+            voiced._on_audio(spoken[i:i + live.CHUNK].reshape(-1, 1), live.CHUNK, None, "")
+            levels.append(voiced.level_dbfs)
+        check("a real voice moves the meter off the floor", max(levels) > -60.0,
+              f"peak {max(levels)} dB, floor {min(levels)} dB")
+        check("and the meter falls back when he stops talking", min(levels) <= -100.0,
+              str(min(levels)))
+        check("and a delivering device stops the search for another one", voiced.locked is True)
+        check("a working microphone reports no problem", voiced.problem() == "",
+              voiced.problem()[:60])
+        # the same buffer reaches the endpointer: the meter is not reading a second one
+        kept = []
+        while not voiced.queue.empty():
+            kept.append(voiced.queue.get_nowait())
+        check("the sentence reached the queue the worker reads", len(kept) == 1,
+              f"{len(kept)} utterances")
+        if kept:
+            peak_kept = float(np.abs(kept[0].audio).max())
+            check("the utterance it kept is the audio the meter measured",
+                  abs(peak_kept - peak_in) <= max(0.02, peak_in * 0.35),
+                  f"input peak {peak_in:.3f} vs kept {peak_kept:.3f}")
+
+    # the window: the words it heard, and the meter that follows the level
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ui_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    rec_src = open(os.path.join(here, "aphone", "recogniser.py"), encoding="utf-8").read()
+    check("the window never asks him to say it again",
+          "تقولها تاني" not in ui_src and "تقولها تاني" not in rec_src)
+    check("a miss offers the action it heard instead",
+          "أعمله؟" in ui_src)
+    check("the window prints the words that reached the recogniser",
+          "اللي وصلني" in ui_src)
+    check("the microphone rings carry the level, they are not decoration",
+          "_level" in ui_src and "def set_level" in ui_src)
+    check("the window names the microphone it has open",
+          "المايك:" in ui_src and "device" in ui_src)

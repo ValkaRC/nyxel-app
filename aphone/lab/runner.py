@@ -113,7 +113,8 @@ UNIT_TESTS = ["test_safety", "test_hardware_tiers", "test_installer_assets", "te
               "test_the_no_planner_proof_and_the_window_launcher_agree",
               "test_the_voice_model_is_found_where_the_sheet_puts_it",
               "test_a_broken_microphone_keeps_the_question_open",
-              "test_every_proof_command_has_its_own_function"]
+              "test_every_proof_command_has_its_own_function",
+              "test_the_capture_path_names_the_microphone_and_never_blames_him"]
 INTEGRATION_TESTS = ["test_windows_tree_mapping", "test_windows_executor_paths",
                      "test_windows_full_agent", "test_android_still_works", "test_linkserver",
                      "test_link_bridge_socket", "test_chain_through_agent", "test_phone_client_over_socket", "test_search_on_a_device",

@@ -176,6 +176,9 @@ class Endpointer:
     min_speech_ms: int = 200
     max_utterance_s: float = 15.0
     preroll_ms: int = 500
+    # anything shorter than this is a door, a chair or a breath, not a sentence. Dropping it
+    # silently is the difference between "it answers when I speak" and a stream of «مفهمتش»
+    min_utterance_s: float = 0.35
 
     vad: SileroVad | None = None
     _ring: list = field(default_factory=list)      # [(frame_index, chunk)]
@@ -212,6 +215,10 @@ class Endpointer:
     @property
     def _ring_max(self) -> int:
         return self._preroll_frames + int(round(self.max_utterance_s / FRAME_SECONDS)) + 2
+
+    def _too_short(self) -> bool:
+        spoken = (self._last_speech - self._first + 1) * FRAME_SECONDS
+        return spoken < self.min_utterance_s
 
     def _cut(self, now: int, reason: str) -> Utterance:
         first_keep = max(0, self._first - self._preroll_frames)
@@ -259,6 +266,9 @@ class Endpointer:
         else:
             self._silent_frames += 1
             if self._silent_frames >= self._silence_frames:
+                if self._too_short():
+                    self._restart()
+                    return []
                 out = [self._cut(idx, "silence")]
                 self._restart()
                 return out
@@ -295,6 +305,119 @@ class Endpointer:
 
 
 # ------------------------------------------------------------------ audio io
+LAST_GOOD_DEVICE = None      # the last input index that proved it delivers sound
+
+
+def resample(audio: np.ndarray, src_rate: int, dst_rate: int = RATE) -> np.ndarray:
+    """Linear resample. A device that only runs at 48 kHz is not a reason to hear nothing."""
+    audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if src_rate == dst_rate or audio.size == 0:
+        return audio
+    n = max(1, int(round(audio.size * dst_rate / float(src_rate))))
+    old_x = np.linspace(0.0, 1.0, audio.size, endpoint=False)
+    new_x = np.linspace(0.0, 1.0, n, endpoint=False)
+    return np.interp(new_x, old_x, audio).astype(np.float32)
+
+
+def _device_name(sd, index) -> str:
+    try:
+        return str(sd.query_devices(index, kind="input").get("name", ""))
+    except Exception:                                    # noqa: BLE001
+        return ""
+
+
+def pick_rate(sd, device) -> int | None:
+    """16 kHz when the device accepts it, otherwise the device's own rate, else None.
+
+    Asking a 48 kHz-only device for 16 kHz is a capture that either refuses to open or
+    opens and hands back nothing, and both look to him like a microphone that is broken.
+    """
+    for rate in (RATE,):
+        try:
+            sd.check_input_settings(device=device, samplerate=rate, channels=1,
+                                    dtype="float32")
+            return rate
+        except Exception:                                # noqa: BLE001
+            continue
+    try:
+        info = sd.query_devices(device, kind="input")
+        rate = int(info.get("default_samplerate") or 48000)
+        sd.check_input_settings(device=device, samplerate=rate, channels=1,
+                                dtype="float32")
+        return rate
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def record_any(seconds: float = 3.0) -> str:
+    """Record from the first input that actually delivers sound, and say which failed.
+
+    Windows can list a headset, a webcam and a dock, and the one the program opens by
+    default can be a device that returns exact zeros while Windows' own recorder works on
+    another. So: try each input, keep the first one with real samples in it, and remember
+    it for the next recording.
+    """
+    global LAST_GOOD_DEVICE
+    import tempfile
+    import sounddevice as sd
+
+    order = []
+    if LAST_GOOD_DEVICE is not None:
+        order.append(LAST_GOOD_DEVICE)
+    order += [d["index"] for d in input_devices(sd)]
+    if not order:
+        raise RuntimeError("مفيش مايك على الجهاز")
+    failed = []
+    for index in order:
+        rate = pick_rate(sd, index)
+        if rate is None:
+            failed.append(_device_name(sd, index) or str(index))
+            continue
+        try:
+            data = sd.rec(int(rate * float(seconds)), samplerate=rate, channels=1,
+                          dtype="float32", device=index)
+            sd.wait()
+        except Exception as exc:                          # noqa: BLE001
+            failed.append(f"{_device_name(sd, index)} ({type(exc).__name__})")
+            continue
+        audio = resample(np.asarray(data, dtype=np.float32).reshape(-1), rate)
+        if looks_dead(audio):
+            failed.append(_device_name(sd, index) or str(index))
+            continue
+        out_dir = os.path.join(tempfile.gettempdir(), "nyxel-clips")
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, "clip-%d-%d.wav" % (int(time.time()), index or 0))
+        write_wav(normalise(audio), path)
+        LAST_GOOD_DEVICE = index
+        return path
+    raise RuntimeError("المايك مش بيوصل صوت. جرّب: " + " / ".join(failed[:3]))
+
+
+def input_devices(sd=None) -> list[dict]:
+    """Every microphone this machine has, by index and name, with the default marked.
+
+    He cannot pick the right microphone if the program never says which ones exist, and a
+    machine with a headset, a webcam and a dock has three inputs and one right answer.
+    """
+    try:
+        if sd is None:
+            import sounddevice as sd
+        found = []
+        default_index = None
+        try:
+            default_index = sd.default.device[0]
+        except Exception:                                # noqa: BLE001
+            default_index = None
+        for i, dev in enumerate(sd.query_devices()):
+            if int(dev.get("max_input_channels") or 0) <= 0:
+                continue
+            found.append({"index": i, "name": str(dev.get("name") or f"مايك {i}"),
+                          "default": i == default_index})
+        return found
+    except Exception:                                    # noqa: BLE001
+        return []
+
+
 def read_wav(path: str) -> np.ndarray:
     """16 kHz mono float32 samples. The app records this shape itself."""
     with wave.open(path) as w:
@@ -336,6 +459,21 @@ def write_wav(samples: np.ndarray, path: str) -> str:
     return path
 
 
+def file_is_dead(path: str) -> bool:
+    """True when a recorded wav holds nothing at all. False when it cannot be read."""
+    try:
+        audio = read_wav(path)
+    except Exception:                                    # noqa: BLE001
+        return False
+    return looks_dead(audio)
+
+
+def looks_dead(samples: np.ndarray) -> bool:
+    """True when a recording is exactly nothing, which is a device problem, not a whisper."""
+    audio = np.asarray(samples, dtype=np.float32)
+    return audio.size == 0 or float(np.abs(audio).max()) < 1e-7
+
+
 def normalise_file(path: str) -> str:
     """Lift a recording in place, before anything decodes it.
 
@@ -366,55 +504,227 @@ def feed(samples: np.ndarray, endpointer: Endpointer) -> list[Utterance]:
 class LiveStream:
     """The microphone, open, feeding the endpointer on its own thread.
 
-    `on_utterance(utterance)` is called from that thread for each finished sentence. The
-    stream is stopped by `stop()`, which also flushes what was being said.
+    Two threads and no work in the audio callback. The callback copies the block, asks the
+    endpointer whether a sentence just ended, and puts it on a queue; a worker does the
+    writing and the decoding. A callback that decodes is a callback that overruns, and an
+    overrun is how the stream died on his machine: the microphone closed and reopened and
+    nothing was ever acted on.
     """
 
     def __init__(self, on_utterance, endpointer: Endpointer | None = None,
                  device=None, blocksize: int = CHUNK):
+        import queue
+        import threading
+
         self.on_utterance = on_utterance
         self.endpointer = endpointer or Endpointer()
         self.device = device
         self.blocksize = blocksize
+        self.queue = queue.Queue(maxsize=16)
+        self.errors: list[str] = []
+        self.level_dbfs = -120.0        # what the microphone is hearing, right now
+        self.silent_seconds = 0.0       # how long the device has handed back exact zeros
+        self.blocks = 0
+        self.overflows = 0
+        self.dropped = 0
+        self.device_name = ""
+        self.device_index = None
+        self.devices: list[dict] = []
+        self.samplerate = RATE
+        self.tried: list[str] = []
+        self.locked = False            # a device proved it delivers, stop looking
+        self.dead = False              # every input was tried and none delivered
+        self.last_error = ""
+        self.scan = True
+        self._candidates: list = []
+        self._sd = None
         self._stream = None
         self._leftover = np.zeros(0, dtype=np.float32)
-        self.errors: list[str] = []
+        self._worker = None
+        self._stop = threading.Event()
+        self._threading = threading
 
     def start(self) -> "LiveStream":
         import sounddevice as sd
 
-        def on_audio(indata, _frames, _time_info, status):   # noqa: ANN001
-            try:
-                audio = np.asarray(indata, dtype=np.float32).reshape(-1)
-                if self._leftover.size:
-                    audio = np.concatenate([self._leftover, audio])
-                usable = (audio.size // CHUNK) * CHUNK
-                self._leftover = audio[usable:]
-                for i in range(0, usable, CHUNK):
-                    for utt in self.endpointer.push(audio[i:i + CHUNK]):
-                        self.on_utterance(utt)
-            except Exception as exc:                          # noqa: BLE001
-                self.errors.append(f"{type(exc).__name__}: {exc}")
-
-        self._stream = sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
-                                      blocksize=self.blocksize, device=self.device,
-                                      callback=on_audio)
-        self._stream.start()
+        self._sd = sd
+        self.devices = input_devices(sd)
+        if self.device is not None:
+            self._candidates = [self.device]
+        else:
+            # the default first, then every other input: a machine whose default input is
+            # a device that hands back zeros still has a working microphone on it
+            order = [d["index"] for d in self.devices if d["default"]]
+            order += [d["index"] for d in self.devices if not d["default"]]
+            self._candidates = order or [None]
+        if not self._open_next():
+            raise RuntimeError(self.last_error or "مقدرتش أفتح المايك")
+        self._worker = self._threading.Thread(target=self._consume, daemon=True)
+        self._worker.start()
+        if self.scan and len(self._candidates) > 0:
+            self._supervisor = self._threading.Thread(target=self._supervise, daemon=True)
+            self._supervisor.start()
         return self
 
+    def _open_next(self) -> bool:
+        """Open the next candidate input, at a rate it accepts, and name it."""
+        sd = self._sd
+        while self._candidates:
+            index = self._candidates.pop(0)
+            rate = pick_rate(sd, index)
+            if rate is None:
+                self.last_error = f"المايك {_device_name(sd, index) or index} مش بيقبل تسجيل"
+                self.tried.append(_device_name(sd, index) or str(index))
+                continue
+            try:
+                stream = sd.InputStream(
+                    samplerate=rate, channels=1, dtype="float32",
+                    blocksize=self.blocksize if rate == RATE else 0,
+                    device=index, callback=self._on_audio)
+                stream.start()
+            except Exception as exc:                      # noqa: BLE001
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                self.tried.append(_device_name(sd, index) or str(index))
+                continue
+            self._stream = stream
+            self.samplerate = rate
+            self.device_index = index if isinstance(index, int) else None
+            self.device_name = _device_name(sd, index) or (
+                "الافتراضي" if index is None else str(index))
+            self.silent_seconds = 0.0
+            self.level_dbfs = -120.0
+            return True
+        return False
+
+    def _supervise(self) -> None:
+        """A microphone that delivers nothing for two seconds is replaced by the next one.
+
+        This is the defect that cost him an hour: the app opened one input, that input
+        handed back exact zeros, and nothing anywhere said so. Switching is silent on
+        purpose - the window shows the name of the device that ended up open.
+        """
+        while not self._stop.is_set():
+            self._stop.wait(0.25)
+            if self._stop.is_set():
+                break
+            if self.locked or self.dead or not self._candidates:
+                continue
+            if self.silent_seconds < 2.0 or self._stream is None:
+                continue
+            self.tried.append(self.device_name or str(self.device_index))
+            old, self._stream = self._stream, None
+            try:
+                old.stop()
+                old.close()
+            except Exception:                             # noqa: BLE001
+                pass
+            if not self._open_next():
+                self.dead = True
+                break
+
+    def _on_audio(self, indata, _frames, _time_info, status):     # noqa: ANN001
+        if status:
+            self.overflows += 1
+        try:
+            audio = np.asarray(indata, dtype=np.float32).reshape(-1)
+            if audio.size:
+                rms = float(np.sqrt(np.mean(audio * audio)))
+                db = 20.0 * np.log10(rms) if rms > 1e-9 else -120.0
+                # a meter, not a filter: he has to be able to see whether the machine
+                # is hearing anything at all, which no transcript can tell him
+                self.level_dbfs = round(max(-120.0, float(db)), 1)
+                self.blocks += 1
+                # exact zeros are not a quiet room, they are a device that is not
+                # delivering: a blocked microphone on Windows opens and returns silence
+                # for ever, with no error anywhere
+                if float(np.abs(audio).max()) < 1e-7:
+                    self.silent_seconds = round(self.silent_seconds
+                                                + audio.size / float(self.samplerate or RATE), 2)
+                else:
+                    self.silent_seconds = 0.0
+                    self.locked = True
+            if self.samplerate != RATE:
+                audio = resample(audio, self.samplerate)
+            if self._leftover.size:
+                audio = np.concatenate([self._leftover, audio])
+            usable = (audio.size // CHUNK) * CHUNK
+            self._leftover = audio[usable:]
+            for i in range(0, usable, CHUNK):
+                for utt in self.endpointer.push(audio[i:i + CHUNK]):
+                    try:
+                        self.queue.put_nowait(utt)
+                    except Exception:                     # noqa: BLE001  a full queue
+                        self.dropped += 1
+        except Exception as exc:                          # noqa: BLE001
+            # never raise out of the callback: PortAudio stops the stream on it, which
+            # is the microphone that closes by itself
+            self.errors.append(f"callback {type(exc).__name__}: {exc}")
+
+    def _consume(self) -> None:
+        import queue
+
+        while not self._stop.is_set() or not self.queue.empty():
+            try:
+                utt = self.queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            try:
+                self.on_utterance(utt)
+            except Exception as exc:                          # noqa: BLE001
+                self.errors.append(f"handler {type(exc).__name__}: {exc}")
+
     def stop(self) -> None:
+        self._stop.set()
+        sup = getattr(self, "_supervisor", None)
+        if sup is not None:
+            sup.join(timeout=2.0)
+            self._supervisor = None
         try:
             if self._stream is not None:
                 self._stream.stop()
                 self._stream.close()
         finally:
             self._stream = None
-            for utt in self.endpointer.flush():
-                try:
-                    self.on_utterance(utt)
-                except Exception as exc:                      # noqa: BLE001
-                    self.errors.append(f"{type(exc).__name__}: {exc}")
+        for utt in self.endpointer.flush():
+            try:
+                self.queue.put_nowait(utt)
+            except Exception:                                 # noqa: BLE001
+                pass
+        if self._worker is not None:
+            self._worker.join(timeout=3.0)
+            self._worker = None
 
     @property
     def running(self) -> bool:
         return self._stream is not None
+
+    def problem(self) -> str:
+        """What is wrong with the capture, in his language, or "" when nothing is.
+
+        Three answers, and each names the thing he can act on: no device at all, a device
+        that delivers nothing (which on Windows is usually the privacy setting), or nothing
+        wrong.
+        """
+        if self.dead or (not self.running and self.last_error):
+            line = "مفيش مايك بيوصل منه صوت."
+            if self.tried:
+                line += " جرّبت: " + " / ".join(self.tried[:3]) + "."
+            return line + " جرّب مايك تاني."
+        if self.silent_seconds >= 3.0:
+            # one short line, and it names the setting he can change
+            return ("المايك مفتوح بس مش بيوصل منه صوت. ويندوز ممكن يكون مانع البرنامج: "
+                    "الإعدادات > الخصوصية > الميكروفون.")
+        if self.overflows >= 20 and self.endpointer.chunks == 0:
+            return "المايك بيقطع وهو شغال. جرّب تقفل أي برنامج تاني بيستخدم المايك."
+        return ""
+
+    def health(self) -> dict:
+        """What the stream is doing, in numbers the window can show."""
+        return {"device": self.device_name, "device_index": self.device_index,
+                "devices": [d["name"] for d in self.devices],
+                "level_dbfs": self.level_dbfs,
+                "silent_seconds": self.silent_seconds, "problem": self.problem(),
+                "samplerate": self.samplerate, "tried": list(self.tried),
+                "locked": self.locked, "running": self.running,
+                "overflows": self.overflows, "dropped": self.dropped,
+                "errors": self.errors[-3:], "chunks": self.endpointer.chunks}

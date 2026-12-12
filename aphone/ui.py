@@ -180,6 +180,7 @@ class MicButton(QWidget):
         self.state = state
         self._listening = False
         self._phase = 0.0
+        self._level = 0.0
         self._hover = False
         self.setFixedSize(118, 118)
         self.setCursor(Qt.PointingHandCursor if state == "working" else Qt.ArrowCursor)
@@ -195,6 +196,14 @@ class MicButton(QWidget):
 
     def is_listening(self) -> bool:
         return bool(self._listening)
+
+    def set_level(self, dbfs: float) -> None:
+        """The ring follows the level, so it is a meter and not an animation."""
+        try:
+            self._level = max(0.0, min(1.0, (float(dbfs) + 60.0) / 45.0))
+        except Exception:                                # noqa: BLE001
+            self._level = 0.0
+        self.update()
 
     def set_listening(self, on: bool):
         if on == self._listening:
@@ -231,12 +240,15 @@ class MicButton(QWidget):
         r = 44.0
 
         if self._listening:
+            # the rings carry the level: bright and wide when he is speaking, faint when the
+            # room is quiet, so he can tell a live microphone from a dead one at a glance
+            lvl = self._level
             for i, lag in enumerate((0.0, 0.34, 0.68)):
                 phase = (self._phase + lag) % 1.0
-                ring_r = r + 6 + phase * 26
-                alpha = int(120 * (1.0 - phase))
+                ring_r = r + 6 + phase * (26 + 10 * lvl) + 4 * lvl
+                alpha = int((40 + 110 * lvl) * (1.0 - phase))
                 pen = QPen(QColor(87, 200, 198, alpha))
-                pen.setWidthF(2.0)
+                pen.setWidthF(1.5 + 2.5 * lvl)
                 p.setPen(pen)
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(QRectF(cx - ring_r, cy - ring_r, ring_r * 2, ring_r * 2))
@@ -827,6 +839,28 @@ class Window(QWidget):
 
         # what this machine cannot do belongs next to the field, not in the footer:
         # he reads it in the same place he is about to type
+        self.device_line = QLabel("")
+        self.device_line.setFont(f(10.0))
+        self.device_line.setStyleSheet(f"color:{DIMMER};")
+        self.device_line.setAlignment(Qt.AlignRight)
+        self.device_line.hide()
+        root.addWidget(self.device_line)
+
+        self.signal_line = QLabel("")
+        self.signal_line.setFont(f(10.5))
+        self.signal_line.setStyleSheet(f"color:{FAIL};")
+        self.signal_line.setAlignment(Qt.AlignRight)
+        self.signal_line.setWordWrap(True)
+        self.signal_line.hide()
+        root.addWidget(self.signal_line)
+
+        self.heard_line = QLabel("")
+        self.heard_line.setFont(f(12.5))
+        self.heard_line.setStyleSheet(f"color:{INK};")
+        self.heard_line.setAlignment(Qt.AlignRight)
+        self.heard_line.setWordWrap(True)
+        root.addWidget(self.heard_line)
+
         self.model_line = QLabel("")
         self.model_line.setFont(f(10.5))
         self.model_line.setStyleSheet(f"color:{WAIT};")
@@ -919,6 +953,12 @@ class Window(QWidget):
             lines.append(listening_line())
         except Exception:                                # noqa: BLE001
             pass
+        try:
+            mic_why = str(st.get("mic_why") or "")
+            if mic_why:
+                lines.append(f"المايك: {mic_why}")
+        except Exception:                                # noqa: BLE001
+            pass
         if self.speech_ok is None:
             self.speech_ok = _speech_ok(self.speaker)
         if not self.speech_ok:
@@ -988,15 +1028,58 @@ class Window(QWidget):
         self.mic_note.setText("اتكلم عادي. لما تسكت هينفّذ، أو يسألك. دوس تاني تقفل.")
         try:
             self.live = live_mod.LiveStream(self._on_utterance).start()
+            self.device_line.show()
+            self._start_meter()
         except Exception as exc:                        # noqa: BLE001
-            # no open microphone on this machine: one press still works, and says so
+            # a fallback that records four seconds without saying so is how a broken
+            # microphone looked like a broken program. Say what failed and stay off.
             self.live = None
-            self.mic_note.setText(f"مقدرتش أفتح المايك على طول ({type(exc).__name__}). "
-                                  "دوس على المايك واتكلم.")
-            self.start_listening()
+            self.mic.set_listening(False)
+            self.mic_label.setText("مقدرتش أفتح المايك")
+            self.mic_note.setText(f"{type(exc).__name__}: {exc}")
+
+    def _start_meter(self):
+        """Show the level the microphone is actually delivering, ten times a second.
+
+        Without it a dead device and a quiet room look the same, and he is left debugging
+        the recogniser when the problem is that no sound is arriving at all.
+        """
+        if getattr(self, "meter", None) is None:
+            self.meter = QTimer(self)
+            self.meter.setInterval(100)
+            self.meter.timeout.connect(self._tick_meter)
+        self.meter.start()
+
+    def _tick_meter(self):
+        stream = getattr(self, "live", None)
+        if stream is None:
+            if getattr(self, "meter", None) is not None:
+                self.meter.stop()
+            return
+        health = stream.health()
+        level = float(health.get("level_dbfs", -120.0))
+        bars = max(0, min(20, int((level + 60) / 3)))
+        self.device_line.setText(
+            f"المايك: {health.get('device') or 'الافتراضي'}   "
+            f"[{'#' * bars}{'.' * (20 - bars)}] {level:.0f} dB")
+        problem = health.get("problem") or ""
+        self.mic.set_level(level)
+        if problem:
+            # the capture fault has its own line: the note under the microphone belongs to
+            # the last thing it heard, and a meter that overwrites it erases the answer
+            self.signal_line.setText(problem)
+            self.signal_line.show()
+            self.mic_label.setText("مفيش صوت واصل")
+        else:
+            self.signal_line.hide()
+            self.mic_label.setText("بسمعك على طول")
 
     def stop_live(self):
         stream = getattr(self, "live", None)
+        if getattr(self, "meter", None) is not None:
+            self.meter.stop()
+        self.device_line.hide()
+        self.signal_line.hide()
         self.live = None
         if stream is not None:
             try:
@@ -1053,6 +1136,27 @@ class Window(QWidget):
     def _after_listen(self, got: dict, live: bool = False):
         from . import ui_engine
 
+        # what it heard, on screen, whatever happens next: without this he and I are both
+        # guessing at what reached the recogniser
+        heard_obj = (got or {}).get("heard")
+        raw = getattr(heard_obj, "raw", None) or {}
+        words = str(getattr(heard_obj, "text", "") or "").strip()
+        transcript = str(raw.get("transcript") or "").strip()
+        engine = str((got or {}).get("engine") or "")
+        secs = ((got or {}).get("seconds") or {})
+        if words:
+            self.heard_line.setText(f"سمعت ({engine or '؟'}): {words}")
+        elif transcript:
+            # heard but not understood: he still gets to see every word that reached the
+            # recogniser, so a miss is never a blank screen he cannot argue with
+            self.heard_line.setText(f"اللي وصلني ({engine or '؟'}): {transcript}")
+        elif (got or {}).get("ok") is False:
+            self.heard_line.setText(f"مسمعتش حاجة ({engine or '؟'}): "
+                                    f"{str((got or {}).get('why') or '')[:80]}")
+        elif (got or {}).get("ok") is not False:
+            self.heard_line.setText("مسمعتش حاجة")
+        if secs:
+            self.heard_line.setToolTip(" | ".join(f"{k}: {v}s" for k, v in secs.items()))
         if not live:
             self.mic.set_listening(False)
         # the window knows one shape: what the recogniser heard. It never asks which
@@ -1106,13 +1210,27 @@ class Window(QWidget):
                 self.mic_note.setText("مفيش موافقة، فمعملتش حاجة.")
             return
         if not said:
-            # it heard something, but nothing it is allowed to act on: ask, do not guess.
-            # This line asks him for something, so it is said out loud as well as shown.
-            head = ui_engine.unsure_headline(heard)
-            msg = str(getattr(heard, "message", "") or "تقولها تاني؟")
-            self.mic_label.setText(head)
-            self.mic_note.setText(msg)
-            self._say(f"{head}، {msg}")
+            # Nothing resolved. He must never be asked to say it again: he did say it, the
+            # program did not understand. So the words it did hear are put back to him as
+            # the action, and a yes runs them through the engine like any typed sentence.
+            if transcript:
+                self.mic_label.setText("مفهمتش")
+                self.mic_note.setText(f"مفهمتش «{transcript}». أعمله؟")
+                if self.ask("offer", f"أعمله؟", transcript):
+                    self.mic_label.setText("تمام")
+                    self.mic_note.setText(transcript)
+                    self.start(transcript)
+                else:
+                    self.mic_label.setText("ملغي")
+                    self.mic_note.setText("مفيش موافقة، فمعملتش حاجة.")
+                return
+            # nothing at all reached the recogniser: that is a capture fault, and it is
+            # said as one instead of blaming what he said
+            stream = getattr(self, "live", None)
+            why = (stream.health().get("problem") if stream is not None else "") or ""
+            self.mic_label.setText("مسمعتش حاجة")
+            self.mic_note.setText(why or "مفيش كلام وصلني. اتكلم أقرب للمايك أو جرّب تاني.")
+            self._say("مسمعتش حاجة")
             return
         self.mic_label.setText("سمعتك")
         self.mic_note.setText(str(getattr(heard, "confirm", "") or getattr(heard, "message", "") or said))
