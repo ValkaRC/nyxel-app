@@ -860,3 +860,9 @@ measured), the fast decoder answers first (0.019 s measured) and the general mod
 only when the fast one cannot decide, a quiet recording is lifted to a -3 dBFS peak without
 touching a loud one, and what it heard is offered back as a yes/no question instead of asking
 him to say it again.
+
+The VAD model (`models/silero_vad.onnx`, 1.2 MB, Silero VAD, MIT) is now carried by the
+repository rather than borrowed from whatever the installer pulled in. Two builds died on
+`no VAD model in this build` while the file was present in one place and not the other: the
+frozen exe did not keep the package where `__file__` says, and the test job had the package
+but not the assets. A build dependency that the build cannot find is not a dependency.
