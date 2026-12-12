@@ -1032,11 +1032,17 @@ class Window(QWidget):
             self._start_meter()
         except Exception as exc:                        # noqa: BLE001
             # a fallback that records four seconds without saying so is how a broken
-            # microphone looked like a broken program. Say what failed and stay off.
+            # microphone looked like a broken program. So: if a clip was handed in (the
+            # proofs, and the window proof on a runner with no sound card) it listens to
+            # that clip and says so; otherwise it names the failure and stays off.
             self.live = None
             self.mic.set_listening(False)
             self.mic_label.setText("مقدرتش أفتح المايك")
             self.mic_note.setText(f"{type(exc).__name__}: {exc}")
+            if getattr(self, "source", None) is not None:
+                self.mic_label.setText("بسمع من ملف")
+                self.mic_note.setText("مفيش مايك على الجهاز ده، فبسمع الملف اللي اتحطلي.")
+                self.start_listening()
 
     def _start_meter(self):
         """Show the level the microphone is actually delivering, ten times a second.
