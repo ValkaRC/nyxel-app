@@ -6773,6 +6773,91 @@ def test_the_console_speaks_ascii():
           "from .console import say" in src)
 
 
+def test_the_live_microphone_ends_on_silence_and_lifts_a_quiet_voice():
+    print("live: silence ends the sentence, the fast decoder answers first, a quiet voice is lifted")
+    import dataclasses
+
+    import numpy as np
+    from aphone import live, ui_engine
+
+    # the endpoint rule, as numbers rather than adjectives
+    fields = {f.name: f.default for f in dataclasses.fields(live.Endpointer)}
+    check("the endpointer waits half a second of silence before it cuts",
+          fields["silence_ms"] == 450, str(fields["silence_ms"]))
+    check("and keeps half a second before the onset, because the first consonant is there",
+          fields["preroll_ms"] == 500, str(fields["preroll_ms"]))
+    check("the onset threshold is the measured one, not the quiet-room one",
+          fields["threshold_on"] == 0.3, str(fields["threshold_on"]))
+
+    # the lift: quiet goes up, loud stays put, nothing clips
+    quiet = (np.sin(np.linspace(0, 200, 3200)) * 0.02).astype(np.float32)   # about -34 dBFS
+    up = live.normalise(quiet)
+    check("a quiet recording is lifted", float(np.abs(up).max()) > float(np.abs(quiet).max()) * 4,
+          f"{np.abs(quiet).max():.4f} -> {np.abs(up).max():.4f}")
+    check("and never past full scale", float(np.abs(up).max()) <= 1.0, str(float(np.abs(up).max())))
+    loud = (np.sin(np.linspace(0, 200, 3200)) * 0.9).astype(np.float32)
+    check("a loud recording is left exactly as it was",
+          np.array_equal(live.normalise(loud), loud))
+    check("silence stays silence", float(np.abs(live.normalise(np.zeros(800, np.float32))).max()) == 0.0)
+
+    # the decoder order: the fast one answers, the big one is not asked
+    calls = {"fast": 0, "general": 0}
+
+    class Fake:
+        def __init__(self, name, heard):
+            self.name = name
+            self._heard = heard
+        def listen(self, wav):
+            calls[self.name] += 1
+            return self._heard
+
+    class Heard:
+        def __init__(self, text, act=False, needs_confirm=False):
+            self.text = text
+            self.act = act
+            self.needs_confirm = needs_confirm
+            self.raw = {}
+
+    st = {"mic": True, "voice": True, "enrol_ready": True, "enrolled": False}
+    # the two decoders are patched by name: the function is what the engine calls, so a
+    # fake behind it is the same shape a real decoder has, and nothing is rebuilt
+    real_fast, real_general = ui_engine.fast_recogniser, ui_engine.general_recogniser
+    try:
+        ui_engine.fast_recogniser = lambda: Fake("fast", Heard("افتح المفكرة", act=True))
+        ui_engine.general_recogniser = lambda: Fake("general", Heard("افتح المفكرة", act=True))
+        got = ui_engine.hear_utterance("x.wav", st)
+        check("an order the fast decoder resolves never waits for the big model",
+              got["engine"] == "fast" and calls["general"] == 0, str(got.get("seconds")))
+        check("and the fast decode time is reported, not described",
+              "fast" in (got.get("seconds") or {}), str(got.get("seconds")))
+
+        calls.update({"fast": 0, "general": 0})
+        ui_engine.fast_recogniser = lambda: Fake("fast", Heard("", act=False))
+        got = ui_engine.hear_utterance("x.wav", st)
+        check("when the fast one cannot decide, the big one is asked",
+              got["engine"] == "general" and calls["general"] == 1, str(got.get("seconds")))
+
+        calls.update({"fast": 0, "general": 0})
+        ui_engine.fast_recogniser = lambda: Fake("fast", Heard("افتح المفكرة", act=False))
+        ui_engine.general_recogniser = lambda: None
+        got = ui_engine.hear_utterance("x.wav", st)
+        check("what it heard is offered back instead of asking him to repeat",
+              got.get("offer") == "افتح المفكرة", str(got.get("offer")))
+    finally:
+        ui_engine.fast_recogniser, ui_engine.general_recogniser = real_fast, real_general
+
+    # the window: one press opens the microphone, and it stays open
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ui_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    on_mic = ui_src.split("def on_mic", 1)[1].split("\n    def ", 1)[0]
+    check("the microphone button opens the live stream", "start_live()" in on_mic, on_mic[:60])
+    check("and pressing it again closes it", "stop_live()" in on_mic)
+    check("a live sentence does not switch the listening light off",
+          "if not live:" in ui_src)
+    check("the window names the checkpoint it will hear him with",
+          "listening_line()" in ui_src)
+
+
 def test_the_installer_asks_with_the_size_first():
     print("installer: the one big download is a question, not a surprise")
     import builtins
@@ -7049,6 +7134,7 @@ def main():
     T(test_schema_surface)
     T(test_the_launchers_never_install_by_themselves)
     T(test_the_console_speaks_ascii)
+    T(test_the_live_microphone_ends_on_silence_and_lifts_a_quiet_voice)
     T(test_the_installer_asks_with_the_size_first)
     T(test_the_window_speaks_before_it_listens)
     T(test_the_no_planner_proof_and_the_window_launcher_agree)

@@ -359,6 +359,16 @@ jobs:
           Get-Content dist\nyxel\window-proof\window-proof.json -Raw -ErrorAction SilentlyContinue
           if ($code -ne 0) { exit $code }
 
+      - name: The microphone that stays open, measured
+        if: always() && hashFiles('dist/nyxel/nyxel.exe') != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          dist\nyxel\nyxel.exe live-proof dist\nyxel\live-proof
+          "live exit $LASTEXITCODE"
+          Get-Content dist\nyxel\live-proof\live-proof.json -Raw -ErrorAction SilentlyContinue
+          exit 0
+
       - name: PORTING.md's five questions, answered on Windows
         # a measurement of the device layer, not a gate: each question is answered with
         # what happened or with "could not answer here" and why
@@ -581,8 +591,9 @@ jobs:
           Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item -Recurse -Force dist\nyxel\* $stage
-          foreach ($d in @('voice-proof', 'guard-proof', 'window-proof', 'confirm-proof',
-                           'mic-proof', 'enrol-shots', 'win-probe', 'demo', 'logs')) {
+          foreach ($d in @('voice-proof', 'guard-proof', 'window-proof', 'live-proof',
+                           'confirm-proof', 'mic-proof', 'enrol-shots', 'win-probe', 'demo',
+                           'logs')) {
             Remove-Item -Recurse -Force (Join-Path $stage $d) -ErrorAction SilentlyContinue
           }
           Remove-Item -Force (Join-Path $stage 'a.zip') -ErrorAction SilentlyContinue

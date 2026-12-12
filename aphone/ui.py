@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -673,6 +674,9 @@ class Window(QWidget):
     # QTimer made inside that thread has no event loop to fire in, which is exactly how
     # the first proof on the runner ended with the ring still listening and nothing run
     voice_ready = Signal(object)
+    # a sentence the live microphone finished, on its own thread: the same handler as one
+    # press, except that the microphone stays open afterwards
+    live_ready = Signal(object)
 
     def __init__(self, engine, status: dict, source=None, recogniser=None,
                  speaker=None):
@@ -716,6 +720,8 @@ class Window(QWidget):
             pass
 
         self.voice_ready.connect(self._after_listen, Qt.QueuedConnection)
+        self.live_ready.connect(self._after_live, Qt.QueuedConnection)
+        self.live = None
 
         self.setWindowTitle("Nyxel")
         self.setLayoutDirection(Qt.RightToLeft)
@@ -908,6 +914,11 @@ class Window(QWidget):
         lines = []
         if not st.get("model"):
             lines.append("الموديل مش متسطّب: الأوامر المباشرة شغالة، والباقي محتاج الموديل.")
+        try:
+            from .ui_engine import listening_line
+            lines.append(listening_line())
+        except Exception:                                # noqa: BLE001
+            pass
         if self.speech_ok is None:
             self.speech_ok = _speech_ok(self.speaker)
         if not self.speech_ok:
@@ -947,13 +958,78 @@ class Window(QWidget):
     # ---------------------------------------------------------------- actions
     def on_mic(self):
         # the microphone listens on the first press, on a machine that has never recorded
-        # anything: enrolment is not on this path, and he said no to it in as many words
-        if self._mic_state() != "working" or self.busy:
+        # anything: enrolment is not on this path, and he said no to it in as many words.
+        # Pressing it again closes it, because it stays open now.
+        if self.busy:
+            return
+        if getattr(self, "live", None) is not None:
+            self.stop_live()
+            return
+        if self._mic_state() != "working":
             # nothing is listening, so nothing may look like it is
             return
-        self.start_listening()
+        self.start_live()
 
     # ------------------------------------------------------------- the voice
+    def start_live(self):
+        """One press: the microphone stays open, and silence ends each sentence.
+
+        The recording is not a fixed length any more. Silero VAD, which ships inside the
+        recogniser, says where the speech is, and the utterance is cut about half a second
+        after he stops. Nothing is sent until a sentence is finished.
+        """
+        from . import live as live_mod
+
+        if self._recogniser is None:
+            from . import ui_engine
+            self._recogniser = ui_engine.client_recogniser()
+        self.mic.set_listening(True)
+        self.mic_label.setText("بسمعك على طول")
+        self.mic_note.setText("اتكلم عادي. لما تسكت هينفّذ، أو يسألك. دوس تاني تقفل.")
+        try:
+            self.live = live_mod.LiveStream(self._on_utterance).start()
+        except Exception as exc:                        # noqa: BLE001
+            # no open microphone on this machine: one press still works, and says so
+            self.live = None
+            self.mic_note.setText(f"مقدرتش أفتح المايك على طول ({type(exc).__name__}). "
+                                  "دوس على المايك واتكلم.")
+            self.start_listening()
+
+    def stop_live(self):
+        stream = getattr(self, "live", None)
+        self.live = None
+        if stream is not None:
+            try:
+                stream.stop()
+            except Exception:                            # noqa: BLE001
+                pass
+        self.mic.set_listening(False)
+        self._apply_status()
+
+    def _on_utterance(self, utterance):
+        """Called on the audio thread for every finished sentence."""
+        from . import live as live_mod, ui_engine
+
+        if self.busy:
+            # a step is running: talking over it would start a second one
+            return
+        path = ""
+        try:
+            out = os.path.join(tempfile.gettempdir(), "nyxel-live")
+            os.makedirs(out, exist_ok=True)
+            path = live_mod.write_wav(
+                live_mod.normalise(utterance.audio),
+                os.path.join(out, "utt-%s.wav" % time.strftime("%H%M%S") + "-%d.wav" % id(utterance)))
+            got = ui_engine.hear_utterance(path, self.status, recogniser=self._recogniser)
+        except Exception as exc:                          # noqa: BLE001
+            got = {"ok": False, "why": f"{type(exc).__name__}: {exc}", "heard": None}
+        got["live"] = True
+        got["endpoint_delay"] = utterance.endpoint_delay
+        self.live_ready.emit(got)
+
+    def _after_live(self, got: dict):
+        self._after_listen(got, live=True)
+
     def start_listening(self):
         """Record one clip off the main thread, then act on what the client heard."""
         self.mic.set_listening(True)
@@ -974,10 +1050,11 @@ class Window(QWidget):
             got = {"ok": False, "why": f"{type(exc).__name__}: {exc}", "heard": None}
         self.voice_ready.emit(got)
 
-    def _after_listen(self, got: dict):
+    def _after_listen(self, got: dict, live: bool = False):
         from . import ui_engine
 
-        self.mic.set_listening(False)
+        if not live:
+            self.mic.set_listening(False)
         # the window knows one shape: what the recogniser heard. It never asks which
         # recogniser it was, and it never reads that engine's own report.
         heard = (got or {}).get("heard")
@@ -1015,6 +1092,18 @@ class Window(QWidget):
             self.mic_label.setText("سمعتك")
             self.mic_note.setText(chosen)
             self.start(chosen)
+            return
+        offer = str((got or {}).get("offer") or "").strip()
+        if not said and offer:
+            # it heard words but not an order it may act on. Asking him to say it again was
+            # the thing he complained about, so show what it heard and let a yes decide.
+            if self.ask("offer", f"أعمل {offer}؟", offer):
+                self.mic_label.setText("تمام")
+                self.mic_note.setText(offer)
+                self.start(offer)
+            else:
+                self.mic_label.setText("ملغي")
+                self.mic_note.setText("مفيش موافقة، فمعملتش حاجة.")
             return
         if not said:
             # it heard something, but nothing it is allowed to act on: ask, do not guess.

@@ -53,11 +53,19 @@ class MicSource:
         while os.path.exists(path):
             n += 1
             path = os.path.join(self.out_dir, "clip-%s-%d.wav" % (stamp, n))
+        # the same lift the live path applies: a distant microphone must not be the reason
+        # the words are missed, and a loud one is left exactly as it was
+        from .live import normalise
+
+        import numpy as np
+
+        samples = normalise(np.frombuffer(memoryview(data), dtype=np.int16)
+                            .astype(np.float32) / 32768.0)
         with wave.open(path, "wb") as fh:
             fh.setnchannels(1)
             fh.setsampwidth(2)
             fh.setframerate(RATE)
-            fh.writeframes(memoryview(data).tobytes())
+            fh.writeframes((samples * 32767.0).astype("int16").tobytes())
         return path
 
 

@@ -1331,6 +1331,12 @@ def cmd_guard_proof(args) -> int:
     return guard_main(args.out)
 
 
+def cmd_live_proof(args) -> int:
+    """What the live microphone measures: endpoint delay, decode time, and the long sentence."""
+    from .proof_live import main as run
+    return run(args.out)
+
+
 def cmd_window_proof(args) -> int:
     """The window on a machine with no planner model, and no download either."""
     from .proof_window import main as window_main
@@ -1538,6 +1544,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("guard-proof", help="the guard alone, in this machine's voice mode")
     p.add_argument("out", nargs="?", default="guard-proof")
     p.set_defaults(func=cmd_guard_proof)
+
+    p = sub.add_parser("live-proof", help="what the always-on microphone measures")
+    p.add_argument("out", nargs="?", default="live-proof")
+    p.set_defaults(func=cmd_live_proof)
 
     p = sub.add_parser("window-proof",
                        help="the window with no planner: it opens, acts, downloads nothing")

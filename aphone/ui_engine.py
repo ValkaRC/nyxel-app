@@ -293,6 +293,127 @@ def listen_once(status: dict | None = None, source=None, recogniser=None,
             "heard": heard, "why": ""}
 
 
+# ------------------------------------------------------------ the live microphone
+# Two decoders, and the cheap one goes first. The closed-vocabulary client that ships in the
+# build answers in about twenty milliseconds; the general model takes seconds. So an order it
+# can resolve never waits for the big one, and the big one is asked only when the fast one
+# cannot decide. The numbers are measured in `nyxel live-proof`, not assumed here.
+_FAST = {"client": None, "key": ""}
+_GENERAL = {"client": None, "key": ""}
+
+
+def _phrase_list() -> list:
+    try:
+        from ar_eg_voice.enrolment import HELD_OUT, PROMPTS
+        return list(PROMPTS) + list(HELD_OUT)
+    except Exception:                                    # noqa: BLE001
+        return []
+
+
+def fast_recogniser():
+    """The closed-vocabulary decoder, built once and kept."""
+    from .recogniser import CommandClient
+
+    key = base_checkpoint() + "|" + voice_dir()
+    if _FAST["client"] is None or _FAST["key"] != key:
+        _FAST["client"] = CommandClient(base_checkpoint(), voice_dir(), _phrase_list())
+        _FAST["key"] = key
+    return _FAST["client"]
+
+
+def general_recogniser():
+    """The general Arabic model, or None when this machine does not have it."""
+    from .recogniser import WhisperRecogniser, asr_dir
+
+    where = asr_dir()
+    if not where:
+        return None
+    if _GENERAL["client"] is None or _GENERAL["key"] != where:
+        _GENERAL["client"] = WhisperRecogniser(where, _phrase_list())
+        _GENERAL["key"] = where
+    return _GENERAL["client"]
+
+
+def listening_line() -> str:
+    """One Arabic line saying which checkpoint will hear him, so nobody has to guess.
+
+    It asks where the model is, not whether it loads: building the general model at window
+    open would cost half a second and a few hundred megabytes for a machine that may never
+    press the microphone.
+    """
+    from .recogniser import asr_dir
+
+    try:
+        where = asr_dir()
+    except Exception:                                    # noqa: BLE001
+        where = ""
+    if where:
+        return "بيسمع بالموديل الكبير اللي في models: أول محاولة."
+    return "بيسمع بالموديل الصغير اللي جوه: أوامر مباشرة بس، وبيرد على طول."
+
+
+def _usable(heard) -> bool:
+    """Whether this decode is worth acting on: it named something and it is not a guess."""
+    if heard is None:
+        return False
+    return bool(getattr(heard, "act", False) or getattr(heard, "needs_confirm", False))
+
+
+def hear_utterance(wav: str, status: dict | None = None, recogniser=None) -> dict:
+    """Hear one finished sentence: the fast decoder first, the general one only if needed.
+
+    Returns what `listen_once` returns, plus `engine` and the seconds each decoder took, so
+    the window and the proof quote measurements instead of describing speed.
+    """
+    import time as _time
+
+    st = status if status is not None else machine_status()
+    state = mic_state(st)
+    if state != MIC_WORKING:
+        return {"ok": False, "state": state, "wav": wav, "verdict": None,
+                "why": voice_sentence(st) or "الصوت مش جاهز دلوقتي", "engine": ""}
+    timings = {}
+    heard = None
+    engine = ""
+    t0 = _time.perf_counter()
+    try:
+        heard = fast_recogniser().listen(wav)
+        engine = "fast"
+    except Exception as exc:                             # noqa: BLE001
+        heard = None
+        timings["fast_error"] = f"{type(exc).__name__}: {exc}"
+    timings["fast"] = round(_time.perf_counter() - t0, 3)
+
+    if not _usable(heard):
+        general = recogniser if recogniser is not None else None
+        if general is None:
+            try:
+                general = general_recogniser()
+            except Exception:                            # noqa: BLE001
+                general = None
+        # only ask the big one when it is a different engine: asking it to repeat the fast
+        # decoder's own answer would cost seconds for nothing
+        if general is not None and getattr(general, "name", "") != getattr(
+                fast_recogniser(), "name", ""):
+            t1 = _time.perf_counter()
+            try:
+                heard = general.listen(wav)
+                engine = "general"
+            except Exception as exc:                     # noqa: BLE001
+                timings["general_error"] = f"{type(exc).__name__}: {exc}"
+            timings["general"] = round(_time.perf_counter() - t1, 3)
+
+    # something was heard but it is not an order: do not ask him to say it again, offer
+    # what it heard and let a yes decide. The wrong action stays impossible because nothing
+    # runs without that yes.
+    offer = ""
+    if not _usable(heard):
+        offer = str(getattr(heard, "text", "") or "").strip()
+    return {"ok": heard is not None, "state": state, "wav": wav,
+            "verdict": getattr(heard, "raw", None), "heard": heard, "why": "",
+            "engine": engine, "seconds": timings, "offer": offer}
+
+
 # The kinds nothing downstream can confirm: the engine has no action for a send or a
 # call, so it never reaches its own policy and never asks. A confirmation for one of
 # these is the window's to raise, and until it is answered nothing is handed over.

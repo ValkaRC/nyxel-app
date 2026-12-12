@@ -832,3 +832,31 @@ Three runs went into this one change, and the two red ones were my own new check
 real defects: an Arabic `print` in the unreachable `--search` branch, and two screenshots in
 the zip named in Arabic because `isalnum()` is true for Arabic letters. Neither would have
 been visible without a check on the archive and a check on the bytes the console printed.
+
+## The microphone that stays open (what the proof measures)
+
+He said three things in one voice note: he has to say it twice, he has to raise his voice, and
+he is tired. All three were measured before anything was built.
+
+| what | measured |
+|---|---|
+| the closed-vocabulary decoder already in the build | 0.017 to 0.041 s per clip, ten of ten clips right |
+| the general checkpoint, same clips | 3.2 to 3.9 s for a 2.4 s clip, one CPU thread; beam 2 against beam 1 changes nothing (3.65 against 3.62 s) |
+| the fixed four-second window | it starts at the press, so a sentence that begins 0.35 s later loses its tail: 3.98 s of speech in a 4.33 s recording |
+| Silero VAD, already inside the build | 0.15 ms per 32 ms chunk, about 0.5% of real time |
+| endpoint delay at 0.3/0.2 with 500 ms preroll | 0.448 s, and 10 of 10 clips cut whole with the same words as decoding the file |
+| the fast decoder against a quiet voice | still right 36 dB down (an RMS of -53 dBFS); at -42 dB the lift brings it back to -18 dBFS peak and it still reads |
+| the VAD against a quiet voice | it still fires 30 dB down (an RMS of about -47 dBFS) |
+
+So the gate was never the score, and the level was never the decoder's limit. What cost him
+the second attempt was the verb going missing: on the same clip the general model reads
+«افتح المفكرة» with the shipped prompt and «أفو للمفكير» without it, and a missing verb is
+what makes the app ask which direction he meant. And what made him raise his voice was the
+window: the app recorded a fixed four seconds from the press, so a sentence that starts after
+a breath loses its last words.
+
+The build now: the microphone stays open after one press, silence ends the sentence (0.448 s
+measured), the fast decoder answers first (0.019 s measured) and the general model is asked
+only when the fast one cannot decide, a quiet recording is lifted to a -3 dBFS peak without
+touching a loud one, and what it heard is offered back as a yes/no question instead of asking
+him to say it again.
