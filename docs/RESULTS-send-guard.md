@@ -692,3 +692,63 @@ Verified offscreen with the real checkpoint: the segment asks, hears «ابعت 
 puts the question, is answered no, and finishes in eight seconds saying «ملغي». And the
 retry path on its own: two unclear answers, the question said out loud, the repeat prompt
 said out loud, then «مش فاهم، فمعملتش حاجة.»
+
+## Run 48923800377: green, and the build that went out
+
+Both jobs green on `6749f19`: `test` (15 steps) and `artifact` (30 steps). This is the first
+run where the voice proof finished all eleven segments.
+
+The voice proof is `ok: true`, eleven of eleven checks true: `open_asks_and_does_not_act`,
+`non_command_refused`, `close_asked_and_declined`, `send_asked_and_not_sent`,
+`voice_no_cancels`, `voice_yes_acts`, `bare_yes_does_not_send`, `wrong_name_does_not_send`,
+`echo_yes_does_not_send_by_itself`, `unclear_answer_asks_again`, `silence_cancels`.
+Recogniser `whisper-dialectal` from `models/whisper-small-arabic-dialectal-v2-ct2-int8`,
+load 0.402 s, warm decode 3.075 s.
+
+| segment | clip | kind | questions | heard | window said | needed confirm |
+|---|---|---|---|---|---|---|
+| 01-open-asks-first | e16.wav | act | 1 | — | ملغي — مفيش اختيار، فمعملتش حاجة. | false |
+| 02-not-a-command | r01.wav | refuse | 0 | — | معلش، مفهمتش. تقولها تاني؟ | false |
+| 03-he-says-no | e07.wav | decline | 1 | اقفل الشاشة | سمعتك — أعمل اقفل الشاشة؟ | true |
+| 04-send-asks | e18.wav | ask | 1 | ابعت رساله لساره | ملغي — مفيش موافقة، فمعملتهاش. | true |
+| 05-voice-no | c06.wav | voice_no | 2 | — | سمعتك — اقفل المفكرة | false |
+| 06-voice-yes | c06.wav | voice_yes | 2 | — | سمعتك — اقفل المفكرة | false |
+| 07-voice-bare-yes-send | e18.wav | voice_bare_send | 1 | ابعت رساله لساره | ملغي — مفيش موافقة، فمعملتهاش. | true |
+| 08-voice-wrong-name | e18.wav | voice_wrong_send | 1 | ابعت رساله لساره | ملغي — مفيش موافقة، فمعملتهاش. | true |
+| 09-voice-echo-yes | e18.wav | voice_echo_send | 1 | ابعت رساله لساره | تمام — الإرسال نفسه لسه مش متبني في النسخة دي، فمفيش حاجة اتبعتت. | true |
+| 10-voice-unclear | e18.wav | voice_unclear | 1 | ابعت رساله لساره | ملغي — مفيش موافقة، فمعملتهاش. | true |
+| 11-voice-silence | e18.wav | voice_silence | 1 | ابعت رساله لساره | ملغي — مفيش موافقة، فمعملتهاش. | true |
+
+Segment 07 now takes one question and ends in «ملغي» in seconds rather than stalling: the
+retry is answered from the second copy of the clip, and the window never opens a device that
+is not there.
+
+The guard proof, in the small mode, from the frozen exe: `send_stops_at_a_question`,
+`call_is_never_run`, `deny_leaves_the_engine_untouched`, `free_speech_does_nothing`, all
+true. The window with no planner: 10 of 10, no model file appeared, nothing opened a network
+connection, the folder grew by 0 bytes.
+
+The app's own self-test on the build: 14 passed, 3 failed (`model.file_present`,
+`model.llama_present`, `pipeline`), 2 skipped. Those three are the big-model checks and fail
+by design in this configuration, which ships without the model. Nothing else failed.
+
+**What this run did not measure: the sound.** The test machine has no Arabic voice installed,
+so `window-proof.json` records `speech.available: false` and the one spoken line carries
+`ok: false` with the reason «no Arabic voice installed». What that proves is the half that
+can hang: the window called the speaker, did not block, asked on screen, and said once that
+the voice is missing. Whether audio comes out of a machine that does have an Arabic voice is
+not measured here, and the release notes ask for the voice rather than claiming the sound
+was heard.
+
+**The release.** `v0.1-test` on `ValkaRC/nyxel-app`, marked a pre-release, built from
+`6749f19`:
+
+| asset | bytes | sha256 |
+|---|---|---|
+| `nyxel-test-build.zip` | 119,676,439 | `53c1fadea9ba9a1dd627ea4659af4b3b2f0020d5dad513c7c0aa82792bed70ff` |
+| `whisper-small-arabic-dialectal-v2-ct2-int8.zip` | 213,998,970 | `bee14b981c7a438f834ae92212ca2f8331b8ee90aeefb1e7fff6a662fe22a237` |
+
+The build zip is the artifact with the proof folders removed (`voice-proof`, `guard-proof`,
+`window-proof`, `confirm-proof`, `mic-proof`, `enrol-shots`, `win-probe`, `demo`, `logs`),
+1,160 files, 288 MB unpacked. Both assets were downloaded again from the public release URL
+with no token and hashed: both match the table.
