@@ -308,7 +308,7 @@ def cmd_run(args) -> int:
         from . import graph as graph_mod
 
         if goal is None:
-            print("البحث محتاج حاجة أتأكد منها في الآخر: استخدم --message")
+            say("search needs one more thing checked at the end: use --message")
             return 2
         graph_path = paths.graph_path(ROOT)
         from .history import open_recorder
