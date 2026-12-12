@@ -866,3 +866,29 @@ repository rather than borrowed from whatever the installer pulled in. Two build
 `no VAD model in this build` while the file was present in one place and not the other: the
 frozen exe did not keep the package where `__file__` says, and the test job had the package
 but not the assets. A build dependency that the build cannot find is not a dependency.
+
+## Run 48972662809: green, and the build that stays listening
+
+Both jobs green. The live proof, from the frozen exe, printed eleven of eleven:
+
+| what | measured in the build |
+|---|---|
+| endpoint delay, ten clips | median 0.448 s |
+| fast decoder | median 0.0181 s |
+| VAD cost | worst 0.099 ms per 32 ms chunk |
+| a sentence longer than the four-second window | 6.336 s kept of 5.944 s |
+| a quiet recording (-36 dB) | lifted and read back as the same words |
+| silence alone | nothing |
+
+The release `v0.1-test` serves that zip: 125,012,570 bytes, sha256
+`81dbfe530e40810db1c29beb521306544c435360ad3440e30c90aba4406c7f69`, downloaded again
+anonymously and hashed to the same value. Its notes now say, in Arabic, that one press opens
+the microphone, that it stays open, that silence ends the sentence, and the three numbers
+above.
+
+Five runs went into this feature and four were red, every one of them on a defect of mine:
+the gain stage put numpy back in the recorder, the frozen build could not find its VAD, the
+lab's coverage gate had nothing to measure because the endpointer was only exercised by the
+proof, the VAD was in a gitignored folder so the test job never had it, and onnxruntime was
+not in requirements although the app has needed it since the ONNX decoder. Each was fixed at
+the cause, and each is now covered by a check that would catch it again.
