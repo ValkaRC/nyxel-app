@@ -6868,6 +6868,10 @@ def test_the_endpointer_cuts_on_silence_and_keeps_the_words():
     check("the clip the endpointer test uses is there", os.path.isfile(clip), clip)
     if not os.path.isfile(clip):
         return
+    carried = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "aphone", "models", "silero_vad.onnx")
+    check("the VAD ships inside the package, not in an ignored models folder",
+          os.path.isfile(carried), carried)
     found = live.vad_path()
     check("the VAD model is found where the build keeps it", bool(found), found[-40:])
     if not found:

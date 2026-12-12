@@ -56,9 +56,11 @@ def vad_path() -> str:
     override = os.environ.get("NYXEL_VAD", "")
     if override and os.path.isfile(override):
         return override
-    # the copy this repository carries: the VAD is a build dependency, not a property of
-    # whatever the installer happened to pull in. Silero VAD is MIT.
-    roots = [os.path.join(ROOT, "models")]
+    # the copy this repository carries, inside the package so it is in the checkout, in the
+    # source tree and in the frozen build alike: the VAD is a build dependency, not a
+    # property of whatever the installer happened to pull in. Silero VAD is MIT.
+    roots = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"),
+             os.path.join(ROOT, "models")]
     meipass = getattr(sys, "_MEIPASS", "")
     if meipass:
         roots.append(os.path.join(meipass, "faster_whisper", "assets"))

@@ -33,7 +33,10 @@ a = Analysis(
            # the small yes/no model: 46 KB of weights, run on numpy. No onnxruntime:
            # 44 MB of runtime for ten thousand parameters is not a trade worth making.
            (os.path.join(ROOT, 'aphone', 'models', 'answers', 'answers.npz'),
-            os.path.join('aphone', 'models', 'answers'))] + recog_datas,
+            os.path.join('aphone', 'models', 'answers')),
+           # the live microphone's VAD: 1.2 MB, and without it the microphone stays shut
+           (os.path.join(ROOT, 'aphone', 'models', 'silero_vad.onnx'),
+            os.path.join('aphone', 'models'))] + recog_datas,
     hiddenimports=collect_submodules('aphone') + recog_hidden + [
         'tkinter', 'tkinter.messagebox',
         # voice: SAPI through pyttsx3, offline STT through vosk

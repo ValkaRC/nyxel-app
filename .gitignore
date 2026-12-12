@@ -5,6 +5,8 @@ vendor/llama-b*/
 # except the small answer model's weights: 46 KB, and the app cannot run without them
 !aphone/models/answers/
 !aphone/models/answers/answers.npz
+# and the VAD: 1.2 MB, MIT, and the live microphone cannot run without it
+!aphone/models/silero_vad.onnx
 # run output
 logs/
 out/
