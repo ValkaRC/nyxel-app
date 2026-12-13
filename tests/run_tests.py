@@ -9004,3 +9004,100 @@ def test_the_capture_path_names_the_microphone_and_never_blames_him():
           "_level" in ui_src and "def set_level" in ui_src)
     check("the window names the microphone it has open",
           "المايك:" in ui_src and "device" in ui_src)
+
+
+def test_the_voice_path_lifts_a_click_and_never_shows_a_traceback():
+    """His screenshot: «III» from the general model, and a TypeError in a red bar.
+
+    Three defects, each checked here on the shipped path: a click at the start of an
+    utterance must not set the gain, a transcript with no Arabic letters is not his words,
+    and a crash on the screen path is one Arabic line that says what to do.
+    """
+    print("voice path: the click does not set the gain, Latin junk is not his words, a crash is one line")
+    import dataclasses
+    import tempfile
+    import types
+
+    import numpy as np
+    from aphone import agent as agent_mod, live, recogniser
+
+    # 1. the gain
+    speech = (np.sin(np.linspace(0, 600, 16000)) * 0.02).astype(np.float32)   # about -34 dBFS
+    click = speech.copy()
+    click[10] = 0.95
+    lifted = live.normalise(click)
+    rms_before = float(np.sqrt(np.mean(speech ** 2)))
+    rms_after = float(np.sqrt(np.mean(lifted ** 2)))
+    check("a click at the start of the sentence does not stop the words being lifted",
+          rms_after > rms_before * 4, f"{rms_before:.4f} -> {rms_after:.4f}")
+    check("and the result never goes past full scale",
+          float(np.abs(lifted).max()) <= 1.0, str(float(np.abs(lifted).max())))
+    loud = (np.sin(np.linspace(0, 600, 16000)) * 0.9).astype(np.float32)
+    check("a loud recording is still left exactly as it was",
+          np.array_equal(live.normalise(loud), loud))
+    quiet = speech.copy()
+    check("a quiet one with no click is lifted too",
+          float(np.sqrt(np.mean(live.normalise(quiet) ** 2))) > rms_before * 4)
+
+    # 2. the general model's Latin guess is not read back to him as his own words
+    class Seg:
+        text = "III"
+
+    class FakeWhisper:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, *a, **k):
+            return [Seg()], None
+
+    sub = types.ModuleType("faster_whisper")
+    sub.WhisperModel = FakeWhisper
+    saved = sys.modules.get("faster_whisper")
+    sys.modules["faster_whisper"] = sub
+    work = tempfile.mkdtemp(prefix="nyxel-asr-")
+    wav = os.path.join(work, "clip.wav")
+    live.write_wav(live.normalise(speech), wav)
+    try:
+        rec = recogniser.WhisperRecogniser(work, phrases=["افتح المفكرة"])
+        heard = rec.listen(wav)
+        check("a Latin hallucination is not passed on as words",
+              heard.text == "", repr(heard.text))
+        check("and it is not acted on", heard.act is False and heard.needs_confirm is False)
+        check("what the model actually said is kept as evidence",
+              (heard.raw or {}).get("transcript") == "III", str(heard.raw.get("transcript")))
+        check("and the reason is written down",
+              "arabic" in str((heard.raw or {}).get("rejected", "")),
+              str(heard.raw.get("rejected")))
+    finally:
+        if saved is None:
+            sys.modules.pop("faster_whisper", None)
+        else:
+            sys.modules["faster_whisper"] = saved
+
+    # 3. the agent takes the event hook the window hands it, and a listener that raises
+    #    does not stop the run
+    seen = []
+    agent = agent_mod.Agent(None, None, "افتح المفكرة", tempfile.mkdtemp(), on_event=seen.append)
+    agent._emit("agent_step", n=1, caption="خطوة")
+    check("the agent takes the on_event hook the window passes",
+          [e.get("kind") for e in seen] == ["agent_step"], str(seen))
+    agent.on_event = lambda ev: (_ for _ in ()).throw(RuntimeError("boom"))
+    agent._emit("agent_step", n=2, caption="خطوة")
+    check("a listener that raises does not stop the run", True)
+    fields = {f.name for f in dataclasses.fields(agent_mod.Step)}
+    check("the step record still has the fields the window reads",
+          {"n", "ok", "note"} <= fields, str(sorted(fields)))
+
+    # 4. the crash he saw: one Arabic line with something to do, the machine's words in
+    #    the tooltip only
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    eng_src = open(os.path.join(here, "aphone", "ui_engine.py"), encoding="utf-8").read()
+    ui_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    check("a screen crash is not shown as a Python traceback in the caption",
+          'caption": "مقدرتش أشتغل على الشاشة"' in eng_src)
+    check("and it tells him what to do",
+          "اقفل البرنامج وافتحه من جديد" in eng_src)
+    check("the machine's own words are kept, out of the way",
+          '"detail": f"{type(exc).__name__}: {exc}"' in eng_src and "setToolTip" in ui_src)
+    check("a transcript with no Arabic letters is not shown as what it heard",
+          "def _has_arabic" in ui_src and "_has_arabic(transcript)" in ui_src)

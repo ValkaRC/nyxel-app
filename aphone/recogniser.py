@@ -197,6 +197,16 @@ class WhisperRecogniser(Recogniser):
             initial_prompt="، ".join(self._phrases) or None)
         text = " ".join(s.text.strip() for s in segs).strip()
         seconds = round(time.perf_counter() - t0, 3)
+        # a whisper on a quiet recording hallucinates, and it hallucinates in Latin: "III"
+        # is not Arabic and is not something he said. Kept in raw as evidence, never read
+        # back to him as his own words.
+        letters = sum(1 for ch in text if "\u0600" <= ch <= "\u06ff")
+        if letters < 2:
+            heard = Heard(text="", confidence=0.0,
+                          raw={"seconds": seconds, "transcript": text,
+                               "rejected": "no arabic letters", "cpu_threads": self.cpu_threads})
+            heard.message = "معلش، مفهمتش."
+            return heard
         words, coverage = _explain(text)
         heard = Heard(text=words, confidence=coverage, raw={"seconds": seconds, "transcript": text,
                                                            "cpu_threads": self.cpu_threads})

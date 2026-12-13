@@ -342,7 +342,7 @@ class StepRow(QFrame):
         self.glyph.update()
 
     def set_done(self, ok: bool, evidence=(), note: str = "", verified=None,
-                 verified_note: str = "", caption: str = ""):
+                 verified_note: str = "", caption: str = "", detail: str = ""):
         if caption:
             self.caption.setText(caption)
         self.state = "ok" if ok else "failed"
@@ -361,6 +361,10 @@ class StepRow(QFrame):
             self.note.setStyleSheet(
                 f"background:transparent;color:{DEEP if verified else WAIT};")
             self.note.show()
+        if detail:
+            # the machine's own words, kept where they can be read but never the only thing
+            # he sees: the caption and the note above say what to do about it
+            self.setToolTip(str(detail))
         if not ok:
             self.caption.setStyleSheet(f"background:transparent;color:{FAIL};")
             self.setStyleSheet(
@@ -680,6 +684,11 @@ def _speech_ok(speaker) -> bool:
 
 
 # ------------------------------------------------------------------ the window
+
+def _has_arabic(text: str) -> bool:
+    """True when a transcript holds Arabic letters. "III" is not something he said."""
+    return any("\u0600" <= ch <= "\u06ff" for ch in str(text or ""))
+
 
 class Window(QWidget):
     # the voice worker runs off the main thread, so it reports back with a signal: a
@@ -1152,7 +1161,7 @@ class Window(QWidget):
         secs = ((got or {}).get("seconds") or {})
         if words:
             self.heard_line.setText(f"سمعت ({engine or '؟'}): {words}")
-        elif transcript:
+        elif transcript and _has_arabic(transcript):
             # heard but not understood: he still gets to see every word that reached the
             # recogniser, so a miss is never a blank screen he cannot argue with
             self.heard_line.setText(f"اللي وصلني ({engine or '؟'}): {transcript}")
@@ -1219,7 +1228,7 @@ class Window(QWidget):
             # Nothing resolved. He must never be asked to say it again: he did say it, the
             # program did not understand. So the words it did hear are put back to him as
             # the action, and a yes runs them through the engine like any typed sentence.
-            if transcript:
+            if transcript and _has_arabic(transcript):
                 self.mic_label.setText("مفهمتش")
                 self.mic_note.setText(f"مفهمتش «{transcript}». أعمله؟")
                 if self.ask("offer", f"أعمله؟", transcript):
@@ -1304,7 +1313,7 @@ class Window(QWidget):
                 self.rows[ev.get("n", 0)] = row
                 self.steps.insertWidget(self.steps.count() - 1, row)
             row.set_done(False, ev.get("evidence", ()), ev.get("reason", ""),
-                         caption=ev.get("caption", ""))
+                         caption=ev.get("caption", ""), detail=ev.get("detail", ""))
         elif kind == "say":
             text = ev.get("text", "")
             if text:
@@ -1405,7 +1414,7 @@ class Window(QWidget):
                 self.rows[ev.get("n", 0)] = row
                 self.steps.insertWidget(self.steps.count() - 1, row)
             row.set_done(False, ev.get("evidence", ()), ev.get("reason", ""),
-                         caption=ev.get("caption", ""))
+                         caption=ev.get("caption", ""), detail=ev.get("detail", ""))
         elif kind == "say":
             text = ev.get("text", "")
             if text:

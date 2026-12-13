@@ -30,10 +30,28 @@ class RunResult:
         return [s.to_dict() for s in self.steps]
 
 
+def _caption_of(action) -> str:
+    """What the window writes on the row: the action, in his language when it has one."""
+    for name in ("caption", "label", "summary"):
+        value = getattr(action, name, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    if callable(getattr(action, "summary", None)):
+        try:
+            return str(action.summary()).strip() or "خطوة"
+        except Exception:                                # noqa: BLE001
+            return "خطوة"
+    return str(getattr(action, "name", "") or "خطوة")
+
+
 class Agent:
     def __init__(self, planner, device, task: str, out_dir: str, max_steps: int = 14,
                  settle: float = 0.0, verbose: bool = True, message: str = "", guard=None,
-                 goal=None, contact: str = "", recorder=None):
+                 goal=None, contact: str = "", recorder=None, on_event=None):
+        # The window draws each step as it happens, so it hands in a callback. It was
+        # passing on_event to a constructor that had no such parameter, and every screen
+        # task died with a TypeError before the first step: the red bar in his window.
+        self.on_event = on_event
         self.planner = planner
         self.device = device
         self.task = task
@@ -54,6 +72,15 @@ class Agent:
         for f in os.listdir(self.steps_dir):
             if f.startswith("step_") and f.endswith(".png"):
                 os.remove(os.path.join(self.steps_dir, f))
+
+    def _emit(self, kind: str, **kw) -> None:
+        """Tell the window about a step. A listener that raises must not stop the run."""
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(dict(kind=kind, **kw))
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _rollback(self, before: Screen, tries: int = 2) -> bool:
         """BACK until the screen matches the one the step started from."""
@@ -221,11 +248,15 @@ class Agent:
                 break
 
             witness = verify_mod.witness_for(action, screen)
+            self._emit("agent_step", n=n, caption=_caption_of(action))
             res = execute(action, self.device, screen)
             if self.guard is not None:
                 self.guard.log({"event": "step", "n": n, "action": action.summary(),
                                 "reason": action.reason, "source": action.source,
                                 "ok": res.ok, "note": res.note, "xy": res.xy})
+            self._emit("agent_step_done", n=n, ok=bool(getattr(res, "ok", False)),
+                       caption=_caption_of(action), note=str(getattr(res, "note", "") or ""),
+                       evidence=tuple(getattr(res, "evidence", ()) or ()))
             if self.settle:
                 time.sleep(self.settle)
 

@@ -827,12 +827,17 @@ class Engine:
                 raw.close()
         except SystemExit as exc:
             emit({"kind": "step_failed", "n": start_n, "caption": "مقدرتش أبدأ",
-                  "reason": str(exc)})
+                  "reason": "اقفل البرنامج وافتحه تاني، وبعدين جرّب الأمر من جديد.",
+                  "detail": str(exc)})
             emit({"kind": "done", "ok": False})
             return {"ok": False, "reason": str(exc)}
         except Exception as exc:
-            emit({"kind": "step_failed", "n": start_n, "caption": "حصل خطأ وأنا بشتغل على الشاشة",
-                  "reason": f"{type(exc).__name__}: {exc}"})
+            # what he can act on, not a Python traceback: the type and the message go in
+            # `detail`, which the row keeps as its tooltip
+            emit({"kind": "step_failed", "n": start_n,
+                  "caption": "مقدرتش أشتغل على الشاشة",
+                  "reason": "جرّب تاني. لو فضل كده، اقفل البرنامج وافتحه من جديد.",
+                  "detail": f"{type(exc).__name__}: {exc}"})
             emit({"kind": "done", "ok": False})
             return {"ok": False}
         ok = bool(getattr(result, "success", False))

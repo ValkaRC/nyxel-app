@@ -442,8 +442,17 @@ def normalise(samples: np.ndarray, target_peak_dbfs: float = -3.0,
     peak = float(np.abs(audio).max())
     if peak <= 1e-6:
         return audio
+    # the loudest sample is not the voice: the cut at the start of an utterance leaves a
+    # click, and a gain set by that click leaves the words quiet. Spikes far above the
+    # 99th percentile are treated as clicks: the gain is measured on the recording with
+    # them limited, so a loud recording is still left alone and a quiet one with a click
+    # is lifted.
+    level = float(np.percentile(np.abs(audio), 99.0)) if audio.size > 100 else peak
+    ceiling = max(level * 4.0, 1e-6)
+    limited = np.clip(audio, -ceiling, ceiling) if ceiling < peak else audio
+    measured = float(np.abs(limited).max())
     want = 10.0 ** (target_peak_dbfs / 20.0)
-    gain = min(want / peak, 10.0 ** (max_gain_db / 20.0))
+    gain = min(want / max(measured, 1e-6), 10.0 ** (max_gain_db / 20.0))
     if gain <= 1.0:
         return audio
     return np.clip(audio * gain, -1.0, 1.0)
