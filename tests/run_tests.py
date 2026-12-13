@@ -9101,3 +9101,16 @@ def test_the_voice_path_lifts_a_click_and_never_shows_a_traceback():
           '"detail": f"{type(exc).__name__}: {exc}"' in eng_src and "setToolTip" in ui_src)
     check("a transcript with no Arabic letters is not shown as what it heard",
           "def _has_arabic" in ui_src and "_has_arabic(transcript)" in ui_src)
+
+    # the class of defect he hit: the engine calls Agent(...) with keywords the constructor
+    # does not take, and every screen task dies before the first step. No proof caught it
+    # because no proof runs a planner-driven task; this check cannot miss it.
+    import inspect
+    import re as _re
+    params = set(inspect.signature(agent_mod.Agent.__init__).parameters) - {"self"}
+    call = _re.search(r"agent = Agent\((.*?)\)\n", eng_src, _re.S)
+    check("the engine still constructs the agent in one place", call is not None)
+    if call:
+        passed = set(_re.findall(r"(\w+)=", call.group(1)))
+        check("every keyword the engine passes to Agent is one the constructor takes",
+              passed <= params, "unknown: " + str(sorted(passed - params)))
