@@ -1096,6 +1096,16 @@ class Window(QWidget):
         self.device_line.hide()
         root.addWidget(self.device_line)
 
+        # what the stream actually opened, and where the last five seconds were written:
+        # the two things that end the guessing when a microphone is quiet
+        self.stream_line = QLabel("")
+        self.stream_line.setFont(f(9.5))
+        self.stream_line.setStyleSheet(f"color:{DIMMER};")
+        self.stream_line.setAlignment(Qt.AlignRight)
+        self.stream_line.setWordWrap(True)
+        self.stream_line.hide()
+        root.addWidget(self.stream_line)
+
         self.signal_line = QLabel("")
         self.signal_line.setFont(f(10.5))
         self.signal_line.setStyleSheet(f"color:{FAIL};")
@@ -1295,6 +1305,7 @@ class Window(QWidget):
             self.live = live_mod.LiveStream(self._on_utterance, device=device).start()
             self.device_line.show()
             self.mic_btn.show()
+            self._show_stream_info()
             self._start_meter()
         except Exception as exc:                        # noqa: BLE001
             # a fallback that records four seconds without saying so is how a broken
@@ -1327,6 +1338,21 @@ class Window(QWidget):
         self.device_line.setText(f"المايك: {name}")
         self.device_line.show()
 
+    def _show_stream_info(self):
+        """Device, rate, channels, block size and format, once, as the stream opened."""
+        stream = getattr(self, "live", None)
+        if stream is None:
+            return
+        info = (stream.health() or {}).get("opened_with") or {}
+        if not info:
+            return
+        self.stream_line.setText(
+            f"فتحت: {info.get('device')} · {info.get('samplerate')} Hz · "
+            f"{info.get('channels')} قناة · {info.get('dtype')} · "
+            f"بلوك {info.get('blocksize')} · "
+            + ("محوّل لـ 16000" if info.get("resampled") else "من غير تحويل"))
+        self.stream_line.show()
+
     def _start_meter(self):
         """Show the level the microphone is actually delivering, ten times a second.
 
@@ -1353,6 +1379,16 @@ class Window(QWidget):
         self.device_line.setText(
             f"المايك: {health.get('device') or 'الافتراضي'}   "
             f"[{'#' * bars}{'.' * (20 - bars)}] {level:.0f} dB قبل التكبير")
+        # every second, keep the last five seconds of the raw stream on disk and show
+        # where: if the words are wrong, this file says whether the audio was ever there
+        self._wav_ticks = int(getattr(self, "_wav_ticks", 0)) + 1
+        if self._wav_ticks % 10 == 0:
+            path = stream.snapshot_wav()
+            if path:
+                self.stream_line.setText(
+                    (self.stream_line.text().split(" · آخر ٥ ثواني")[0])
+                    + f" · آخر ٥ ثواني: {path}")
+                self.stream_line.show()
         problem = health.get("problem") or ""
         self.mic.set_level(level)
         if problem:
@@ -1370,6 +1406,7 @@ class Window(QWidget):
         if getattr(self, "meter", None) is not None:
             self.meter.stop()
         self.device_line.hide()
+        self.stream_line.hide()
         self.mic_btn.hide()
         self.signal_line.hide()
         self.live = None

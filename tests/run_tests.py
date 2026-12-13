@@ -9220,3 +9220,65 @@ def test_the_microphone_list_and_the_junk_guard():
     check("and the level before the gain is on screen",
           "قبل التكبير" in ui_src)
     check("the microphone button opens the list", "open_mic_dialog" in ui_src)
+
+
+def test_the_stream_keeps_the_five_seconds_it_heard():
+    """The evidence that ends the guessing: the raw stream on disk, and what it opened with.
+
+    Fed the injected voice, the kept file must contain that voice at the level it arrived
+    at, before any gain, and the stream must say what format it opened.
+    """
+    print("capture: the last five seconds are kept as a wav, and the stream says how it opened")
+    import tempfile
+
+    import numpy as np
+    from aphone import live
+
+    clip = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "test_wavs", "check", "c06.wav")
+    if not os.path.isfile(clip):
+        check("the clip the kept-wav test uses is there", False, clip)
+        return
+    voice = live.read_wav(clip)
+    stream = live.LiveStream(lambda utt: None)
+    stream.samplerate = 16000
+    stream.opened_with = {"device": "injected", "device_index": 0, "samplerate": 16000,
+                          "channels": 1, "dtype": "float32", "blocksize": live.CHUNK,
+                          "resampled": False}
+    fed = 0
+    for i in range(0, len(voice) - live.CHUNK + 1, live.CHUNK):
+        stream._on_audio(voice[i:i + live.CHUNK].reshape(-1, 1), live.CHUNK, None, "")
+        fed += live.CHUNK
+    out = os.path.join(tempfile.mkdtemp(), "mic-last-5s.wav")
+    path = stream.snapshot_wav(out)
+    check("the stream writes the seconds it heard to a file", path == out and os.path.isfile(out))
+    kept = live.read_wav(out) if os.path.isfile(out) else np.zeros(0, np.float32)
+    check("the file holds what was fed in, sample for sample",
+          abs(len(kept) - fed) <= live.CHUNK, f"{len(kept)} of {fed} samples")
+    fed_peak = float(np.abs(voice[:fed]).max())
+    kept_peak = float(np.abs(kept).max()) if kept.size else 0.0
+    check("at the level it arrived at, before any gain",
+          abs(fed_peak - kept_peak) < 0.01, f"fed {fed_peak:.3f}, kept {kept_peak:.3f}")
+    check("and the stream reports the format it opened with",
+          (stream.health().get("opened_with") or {}).get("samplerate") == 16000,
+          str(stream.health().get("opened_with")))
+    check("the path it wrote is on the health the window reads",
+          stream.health().get("wav") == out, str(stream.health().get("wav")))
+
+    # a quiet voice is quiet in the kept file too: the gain is applied to what the model
+    # hears, never to the evidence
+    quiet = live.LiveStream(lambda utt: None)
+    quiet.samplerate = 16000
+    low = voice * 10 ** (-36 / 20.0)
+    for i in range(0, len(low) - live.CHUNK + 1, live.CHUNK):
+        quiet._on_audio(low[i:i + live.CHUNK].reshape(-1, 1), live.CHUNK, None, "")
+    qpath = quiet.snapshot_wav(os.path.join(tempfile.mkdtemp(), "quiet.wav"))
+    qkept = live.read_wav(qpath)
+    check("a quiet sentence stays quiet in the evidence file",
+          float(np.abs(qkept).max()) < 0.05, str(float(np.abs(qkept).max())))
+
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ui_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    check("the window prints the path of the kept seconds", "آخر ٥ ثواني" in ui_src)
+    check("and prints what the stream opened with, once",
+          "_show_stream_info" in ui_src and "opened_with" in ui_src)

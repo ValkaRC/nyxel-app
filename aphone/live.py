@@ -316,6 +316,21 @@ class Endpointer:
 LAST_GOOD_DEVICE = None      # the last input index that proved it delivers sound
 
 
+def _state_dir() -> str:
+    try:
+        from .paths import app_root, log_dir
+        folder = log_dir(app_root())
+        os.makedirs(folder, exist_ok=True)
+        probe = os.path.join(folder, ".w")
+        with open(probe, "w", encoding="utf-8") as fh:
+            fh.write("x")
+        os.remove(probe)
+        return folder
+    except Exception:                                    # noqa: BLE001
+        import tempfile
+        return os.path.join(tempfile.gettempdir(), "nyxel")
+
+
 def settings_path() -> str:
     try:
         from .paths import app_root
@@ -619,6 +634,9 @@ class LiveStream:
         self.device_name = ""
         self.device_index = None
         self.devices: list[dict] = []
+        self.keep_seconds = 5.0        # the raw stream, kept so the fault can be measured
+        self.keep: list = []           # blocks of raw audio, before any gain or resample
+        self.last_wav = ""             # where the kept seconds were last written
         self.samplerate = RATE
         self.tried: list[str] = []
         self.locked = False            # a device proved it delivers, stop looking
@@ -681,6 +699,11 @@ class LiveStream:
                 self.tried.append(_device_name(sd, index) or str(index))
                 continue
             self._stream = stream
+            self.opened_with = {"device": _device_name(sd, index) or str(index),
+                                "device_index": index, "samplerate": rate,
+                                "channels": 1, "dtype": "float32",
+                                "blocksize": self.blocksize if rate == RATE else 0,
+                                "resampled": rate != RATE}
             self.samplerate = rate
             self.device_index = index if isinstance(index, int) else None
             self.device_name = _device_name(sd, index) or (
@@ -722,6 +745,13 @@ class LiveStream:
         try:
             audio = np.asarray(indata, dtype=np.float32).reshape(-1)
             if audio.size:
+                # the raw block, exactly as PortAudio handed it over, before anything is
+                # done to it: this is the evidence a fault can be measured on
+                self.keep.append(audio.copy())
+                room = int(self.keep_seconds * float(self.samplerate or RATE))
+                have = sum(len(b) for b in self.keep)
+                while self.keep and have - len(self.keep[0]) >= room:
+                    have -= len(self.keep.pop(0))
                 rms = float(np.sqrt(np.mean(audio * audio)))
                 db = 20.0 * np.log10(rms) if rms > 1e-9 else -120.0
                 # a meter, not a filter: he has to be able to see whether the machine
@@ -812,6 +842,24 @@ class LiveStream:
             return "المايك بيقطع وهو شغال. جرّب تقفل أي برنامج تاني بيستخدم المايك."
         return ""
 
+    def snapshot_wav(self, path: str = "") -> str:
+        """Write the last few seconds of the raw stream, and return where it went."""
+        if not self.keep:
+            return ""
+        # the keep list is already trimmed to keep_seconds by the callback; no second cap,
+        # or the file holds two seconds and claims five
+        audio = np.concatenate(self.keep)
+        if self.samplerate != RATE:
+            audio = resample(audio, self.samplerate)
+        path = path or os.path.join(_state_dir(), "mic-last-5s.wav")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_wav(audio, path)
+            self.last_wav = path
+            return path
+        except Exception:                                # noqa: BLE001
+            return ""
+
     def health(self) -> dict:
         """What the stream is doing, in numbers the window can show."""
         return {"device": self.device_name, "device_index": self.device_index,
@@ -819,6 +867,8 @@ class LiveStream:
                 "level_dbfs": self.level_dbfs,
                 "silent_seconds": self.silent_seconds, "problem": self.problem(),
                 "samplerate": self.samplerate, "tried": list(self.tried),
+                "opened_with": dict(getattr(self, "opened_with", {})),
+                "wav": self.last_wav,
                 "locked": self.locked, "running": self.running,
                 "overflows": self.overflows, "dropped": self.dropped,
                 "errors": self.errors[-3:], "chunks": self.endpointer.chunks}

@@ -116,7 +116,8 @@ UNIT_TESTS = ["test_safety", "test_hardware_tiers", "test_installer_assets", "te
               "test_every_proof_command_has_its_own_function",
               "test_the_capture_path_names_the_microphone_and_never_blames_him",
               "test_the_voice_path_lifts_a_click_and_never_shows_a_traceback",
-              "test_the_microphone_list_and_the_junk_guard"]
+              "test_the_microphone_list_and_the_junk_guard",
+              "test_the_stream_keeps_the_five_seconds_it_heard"]
 INTEGRATION_TESTS = ["test_windows_tree_mapping", "test_windows_executor_paths",
                      "test_windows_full_agent", "test_android_still_works", "test_linkserver",
                      "test_link_bridge_socket", "test_chain_through_agent", "test_phone_client_over_socket", "test_search_on_a_device",
