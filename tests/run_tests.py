@@ -9114,3 +9114,109 @@ def test_the_voice_path_lifts_a_click_and_never_shows_a_traceback():
         passed = set(_re.findall(r"(\w+)=", call.group(1)))
         check("every keyword the engine passes to Agent is one the constructor takes",
               passed <= params, "unknown: " + str(sorted(passed - params)))
+
+
+def test_the_microphone_list_and_the_junk_guard():
+    """His recording: a device line at -66 dB, «هه» and «III», and a question about nothing.
+
+    Four things are checked here, in the order he asked for them: every input can be
+    measured and the best one picked, a pick is remembered, a transcript that is not words
+    never becomes a question, and the meter shows the level before the gain.
+    """
+    print("microphones: every input measured, the best one remembered, junk never asked about")
+    import tempfile
+
+    import numpy as np
+    from aphone import live, ui_engine
+
+    class Dev:
+        def __init__(self, index, name, ins=1, rate=48000):
+            self.index, self._name, self.max_input_channels = index, name, ins
+            self.default_samplerate = rate
+        def get(self, key, default=None):
+            return {"name": self._name, "max_input_channels": self.max_input_channels,
+                    "default_samplerate": self.default_samplerate,
+                    "index": self.index}.get(key, default)
+
+    class FakeSD:
+        """Three inputs: one dead, one quiet, one loud; the dead one is the default."""
+        def __init__(self):
+            self.devices = [Dev(0, "Dock Audio Input"), Dev(1, "Webcam Mic"),
+                            Dev(2, "Headset Microphone"), Dev(3, "Speakers", ins=0)]
+            self.default = type("D", (), {"device": (0, -1)})()
+            self.recorded = []
+        def query_devices(self, index=None, kind=None):
+            if index is None:
+                return self.devices
+            return self.devices[int(index)]
+        def check_input_settings(self, device=None, samplerate=None, channels=1,
+                                 dtype="float32"):
+            return None
+        def rec(self, frames, samplerate=None, channels=1, dtype="float32", device=None):
+            peak = {0: 0.0, 1: 0.006, 2: 0.35}.get(device, 0.0)
+            self.recorded.append(device)
+            return np.full((frames, 1), peak, dtype=np.float32)
+        def wait(self):
+            return None
+
+    sd = FakeSD()
+    rows = live.probe_levels(0.2, sd=sd)
+    check("every input is measured, and the output device is not one of them",
+          [r["index"] for r in rows] == [0, 1, 2], str([r["index"] for r in rows]))
+    by_index = {r["index"]: r for r in rows}
+    check("the dead default reads as nothing", by_index[0]["dbfs"] <= -100.0,
+          str(by_index[0]["dbfs"]))
+    check("and the loud one reads as sound", by_index[2]["dbfs"] > -20.0,
+          str(by_index[2]["dbfs"]))
+    check("the first press picks the microphone that hears, not the Windows default",
+          live.best_device(rows) == 2, str(live.best_device(rows)))
+    check("a machine where nothing hears falls back to the default",
+          live.best_device([{"index": 0, "name": "a", "default": True, "dbfs": -120.0,
+                             "error": ""}]) == 0)
+
+    # the pick is remembered, so the next press opens it without measuring again
+    work = tempfile.mkdtemp(prefix="nyxel-mic-")
+    real_path = live.settings_path
+    live.settings_path = lambda: os.path.join(work, "mic.json")
+    try:
+        live.save_device(2, "Headset Microphone")
+        check("the microphone he picked is remembered", live.saved_device() == 2,
+              str(live.saved_device()))
+        check("and its name is kept with it",
+              "Headset" in open(live.settings_path(), encoding="utf-8").read())
+    finally:
+        live.settings_path = real_path
+
+    # nothing that is not words may become a question
+    junk_line = "مسمعتش حاجة، قرّب من المايك أو اختار جهاز تاني"
+    for text, level, why in [("هه", None, "two letters"),
+                             ("III", None, "Latin only"),
+                             ("هههههه", None, "one letter repeated"),
+                             ("", None, "nothing at all"),
+                             ("اب", None, "under three Arabic letters"),
+                             ("افتح المفكرة", -66.0, "under -45 dBFS")]:
+        reason = ui_engine.junk_reason(text, level)
+        check(f"not words: {why}", bool(reason), f"{text!r} -> {reason[:40]}")
+    check("the line it shows instead is the one he asked for",
+          ui_engine.junk_reason("هه") == junk_line, ui_engine.junk_reason("هه"))
+    check("a real sentence at a workable level passes",
+          ui_engine.junk_reason("افتح المفكرة", -30.0) == "", "افتح المفكرة")
+    check("the quiet line names the level, not him",
+          "واطي" in ui_engine.junk_reason("افتح المفكرة", -66.0))
+
+    # the window: the list, the test button, the guard before any question, the level shown
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ui_src = open(os.path.join(here, "aphone", "ui.py"), encoding="utf-8").read()
+    check("the window has a list of every microphone", "class MicDialog" in ui_src)
+    check("each row shows a live level", "_tick" in ui_src and "levels[index]" in ui_src)
+    check("there is a button that records and plays it back",
+          "جرّب المايك" in ui_src and "sd.play" in ui_src)
+    check("the chosen microphone is marked", "background:{DEEP if picked else" in ui_src)
+    check("the first press measures the inputs before it opens one",
+          "probe_levels" in ui_src and "best_device" in ui_src)
+    check("the junk guard runs before anything can be asked",
+          ui_src.index("junk_reason(transcript or words") <
+          ui_src.index('self.ask("offer"'))
+    check("and the level before the gain is on screen",
+          "قبل التكبير" in ui_src)
+    check("the microphone button opens the list", "open_mic_dialog" in ui_src)

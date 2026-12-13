@@ -251,6 +251,41 @@ def unsure_headline(heard) -> str:
     return "معلش، مفهمتش"
 
 
+# What a transcript has to be before it is allowed to become anything: a question, an
+# action, or a line on screen. «هه», «III», and a whisper produced by a microphone that is
+# delivering nothing are all the same thing - not words - and asking «أعمله؟» about them is
+# what made him lose an hour to a dialog that could never be answered.
+QUIET_FLOOR_DBFS = -45.0
+MIN_ARABIC_LETTERS = 3
+
+
+def _arabic_letters(text: str) -> int:
+    return sum(1 for ch in str(text or "") if "\u0620" <= ch <= "\u06ff")
+
+
+def junk_reason(text: str, level_dbfs: float | None = None) -> str:
+    """Why this is not something he said, in one plain line, or "" when it is.
+
+    The rules are the ones he named: nothing Latin, at least three Arabic letters, no
+    letter repeated to fill the whole phrase, and nothing at all from a sentence that
+    arrived under -45 dBFS.
+    """
+    said = str(text or "").strip()
+    if not said:
+        return "مسمعتش حاجة، قرّب من المايك أو اختار جهاز تاني"
+    letters = [ch for ch in said if "\u0620" <= ch <= "\u06ff"]
+    if not letters:
+        return "مسمعتش حاجة، قرّب من المايك أو اختار جهاز تاني"
+    if len(letters) < MIN_ARABIC_LETTERS:
+        return "مسمعتش حاجة، قرّب من المايك أو اختار جهاز تاني"
+    # «هههههه» is one letter repeated: a breath, not a sentence
+    if len(set(letters)) == 1:
+        return "مسمعتش حاجة، قرّب من المايك أو اختار جهاز تاني"
+    if level_dbfs is not None and float(level_dbfs) < QUIET_FLOOR_DBFS:
+        return "الصوت واصل واطي جدًا، قرّب من المايك أو اختار جهاز تاني"
+    return ""
+
+
 class _DeliveringSource:
     """Records from the first input that delivers sound, so a dead default is not fatal."""
 

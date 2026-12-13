@@ -22,6 +22,8 @@ import tempfile
 import threading
 import time
 
+import numpy as np
+
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QPainter, QPainterPath,
                            QPen, QPixmap)
@@ -551,6 +553,235 @@ class ConfirmDialog(QDialog):
         lay.addLayout(row)
 
 
+class MicDialog(QDialog):
+    """Every microphone on this machine, with what each one is hearing right now.
+
+    A dead default device is invisible until something measures the others: the meter can
+    sit at -66 dB on a device that is not the one Windows records with. So this lists every
+    input, opens each one, shows its live level, marks the one in use, and lets him pick.
+    «جرّب المايك» records three seconds and plays them back, so he hears what the app hears.
+    """
+
+    def __init__(self, parent=None, chosen: int | None = None, on_pick=None):
+        super().__init__(parent)
+        self.setWindowTitle("المايك")
+        self.setLayoutDirection(Qt.RightToLeft)
+        self.setObjectName("mic")
+        self.setStyleSheet(f"#mic{{background:{PAPER};}}")
+        self.setMinimumWidth(560)
+        self.on_pick = on_pick
+        self.chosen = chosen
+        self.rows: dict[int, dict] = {}
+        self.levels: dict[int, float] = {}
+        self.streams: list = []
+        self.recorded: list = []
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 18)
+        lay.setSpacing(10)
+        title = QLabel("اختار المايك")
+        title.setFont(f(15.0, 600))
+        title.setStyleSheet(f"color:{INK};")
+        lay.addWidget(title)
+        self.lead = QLabel("المستوى بيتحدّث وانت بتتكلم. اختار اللي بيسمعك أعلى.")
+        self.lead.setFont(f(11.0))
+        self.lead.setStyleSheet(f"color:{DIMMER};")
+        lay.addWidget(self.lead)
+
+        self.table = QFrame()
+        self.table.setStyleSheet(f"#devices{{background:{SURFACE};border:1px solid {HAIR};"
+                                  "border-radius:8px;}")
+        self.table.setObjectName("devices")
+        self.table_lay = QVBoxLayout(self.table)
+        self.table_lay.setContentsMargins(12, 10, 12, 10)
+        self.table_lay.setSpacing(7)
+        lay.addWidget(self.table)
+
+        self.note = QLabel("")
+        self.note.setFont(f(11.0))
+        self.note.setStyleSheet(f"color:{FAIL};")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+
+        row = QHBoxLayout()
+        row.setSpacing(9)
+        self.try_btn = QPushButton("جرّب المايك")
+        self.try_btn.setFont(f(12.0, 600))
+        self.try_btn.setCursor(Qt.PointingHandCursor)
+        self.try_btn.setStyleSheet(
+            f"QPushButton{{background:{DEEP};color:{PAPER};border:none;border-radius:7px;"
+            "padding:10px 20px;}")
+        self.try_btn.clicked.connect(self.try_mic)
+        row.addWidget(self.try_btn)
+        row.addStretch(1)
+        close = QPushButton("تمام")
+        close.setFont(f(12.0, 600))
+        close.setCursor(Qt.PointingHandCursor)
+        close.setStyleSheet(
+            f"QPushButton{{background:{INK};color:{PAPER};border:none;border-radius:7px;"
+            "padding:10px 22px;}")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        lay.addLayout(row)
+
+        self._build_rows()
+        self._open_streams()
+        self.timer = QTimer(self)
+        self.timer.setInterval(150)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start()
+
+    # ---- the list
+    def _build_rows(self) -> None:
+        from . import live as live_mod
+
+        while self.table_lay.count():
+            item = self.table_lay.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        for dev in live_mod.input_devices():
+            line = QWidget()
+            hl = QHBoxLayout(line)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.setSpacing(9)
+            pick = QPushButton()
+            pick.setFixedSize(22, 22)
+            pick.setCursor(Qt.PointingHandCursor)
+            picked = self.chosen == dev["index"] or (self.chosen is None and dev["default"])
+            pick.setStyleSheet(
+                f"QPushButton{{border:1px solid {HAIR_STRONG};border-radius:11px;"
+                f"background:{DEEP if picked else 'transparent'};}}")
+            pick.clicked.connect(lambda _=False, i=dev["index"], n=dev["name"]: self.pick(i, n))
+            hl.addWidget(pick)
+            name = QLabel(dev["name"])
+            name.setFont(f(11.5))
+            name.setStyleSheet(f"color:{INK};")
+            hl.addWidget(name, 1)
+            level = QLabel("[....................] -120 dB")
+            level.setFont(f(10.5))
+            level.setStyleSheet(f"color:{DIMMER};")
+            hl.addWidget(level)
+            self.table_lay.addWidget(line)
+            self.rows[dev["index"]] = {"pick": pick, "level": level, "name": dev["name"]}
+
+    def pick(self, index: int, name: str) -> None:
+        from . import live as live_mod
+
+        self.chosen = index
+        live_mod.save_device(index, name)
+        for i, row in self.rows.items():
+            row["pick"].setStyleSheet(
+                f"QPushButton{{border:1px solid {HAIR_STRONG};border-radius:11px;"
+                f"background:{DEEP if i == index else 'transparent'};}}")
+        self.note.setText(f"المايك المختار: {name}")
+        if callable(self.on_pick):
+            self.on_pick(index, name)
+
+    # ---- live levels
+    def _open_streams(self) -> None:
+        from . import live as live_mod
+
+        try:
+            import sounddevice as sd
+        except Exception:                                # noqa: BLE001
+            self.note.setText("مقدرتش أفتح المايك على الجهاز ده.")
+            return
+        for index in list(self.rows):
+            rate = live_mod.pick_rate(sd, index)
+            if rate is None:
+                self.rows[index]["level"].setText("مش بيقبل تسجيل")
+                continue
+
+            def make(index=index):
+                def cb(indata, _frames, _t, _status):     # noqa: ANN001
+                    try:
+                        block = np.asarray(indata, dtype=np.float32).reshape(-1)
+                        peak = float(np.abs(block).max()) if block.size else 0.0
+                        db = 20.0 * float(np.log10(peak)) if peak > 0 else -120.0
+                        self.levels[index] = max(db, self.levels.get(index, -120.0))
+                    except Exception:                    # noqa: BLE001
+                        pass
+                return cb
+
+            try:
+                stream = sd.InputStream(samplerate=rate, channels=1, dtype="float32",
+                                        blocksize=0, device=index, callback=make())
+                stream.start()
+                self.streams.append(stream)
+            except Exception:                            # noqa: BLE001
+                self.rows[index]["level"].setText("مقفول")
+
+    def _tick(self) -> None:
+        for index, row in self.rows.items():
+            if index not in self.levels:
+                continue
+            db = self.levels[index]
+            bars = max(0, min(20, int((db + 60) / 3)))
+            row["level"].setText(f"[{'#' * bars}{'.' * (20 - bars)}] {db:.0f} dB")
+            # decay, so the number is what he is saying now and not the loudest ever
+            self.levels[index] = max(-120.0, db - 6.0)
+        chosen = self.chosen if self.chosen is not None else next(
+            (i for i, r in self.rows.items()), None)
+        if chosen is not None and self.levels.get(chosen, -120.0) <= -95.0:
+            name = self.rows.get(chosen, {}).get("name", "")
+            self.note.setText(f"المايك ده مش بيوصل منه صوت دلوقتي: {name}")
+
+    def try_mic(self) -> None:
+        """Three seconds from the chosen device, then the same audio back through the speakers."""
+        from . import live as live_mod
+
+        index = self.chosen
+        if index is None and self.rows:
+            index = next(iter(self.rows))
+        self.try_btn.setEnabled(False)
+        self.try_btn.setText("بسجّل ٣ ثواني…")
+        QApplication.processEvents()
+        try:
+            import sounddevice as sd
+            rate = live_mod.pick_rate(sd, index)
+            if rate is None:
+                self.note.setText("المايك ده مش بيقبل تسجيل.")
+                return
+            data = sd.rec(int(rate * 3.0), samplerate=rate, channels=1,
+                          dtype="float32", device=index)
+            sd.wait()
+            audio = live_mod.resample(np.asarray(data, dtype=np.float32).reshape(-1), rate)
+            peak = float(np.abs(audio).max()) if audio.size else 0.0
+            before = round(20.0 * float(np.log10(peak)), 1) if peak > 0 else -120.0
+            lifted = live_mod.normalise(audio)
+            after = round(20.0 * float(np.log10(max(1e-9, float(np.abs(lifted).max())))), 1)
+            self.note.setText(f"المستوى: {before:.0f} dB، بعد التكبير {after:.0f} dB. "
+                              "دلوقتي هتسمع اللي سمعته.")
+            QApplication.processEvents()
+            sd.play(lifted, rate)
+            sd.wait()
+            self.note.setText(self.note.text() + " خلص.")
+        except Exception as exc:                         # noqa: BLE001
+            self.note.setText(f"مقدرتش أسجل أو أشغّل: {type(exc).__name__}")
+        finally:
+            self.try_btn.setEnabled(True)
+            self.try_btn.setText("جرّب المايك")
+
+    def closeEvent(self, event):                          # noqa: N802
+        self._stop_streams()
+        super().closeEvent(event)
+
+    def accept(self):
+        self._stop_streams()
+        super().accept()
+
+    def _stop_streams(self) -> None:
+        if getattr(self, "timer", None) is not None:
+            self.timer.stop()
+        for stream in self.streams:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:                            # noqa: BLE001
+                pass
+        self.streams = []
+
+
 class WhichDialog(QDialog):
     """A question with two answers: both are buttons, and both can be said.
 
@@ -848,6 +1079,16 @@ class Window(QWidget):
 
         # what this machine cannot do belongs next to the field, not in the footer:
         # he reads it in the same place he is about to type
+        self.mic_btn = QPushButton("اختار المايك")
+        self.mic_btn.setFont(f(10.0))
+        self.mic_btn.setCursor(Qt.PointingHandCursor)
+        self.mic_btn.setStyleSheet(
+            f"QPushButton{{background:transparent;color:{DEEP};border:1px solid {HAIR_STRONG};"
+            "border-radius:6px;padding:4px 10px;}")
+        self.mic_btn.clicked.connect(self.open_mic_dialog)
+        self.mic_btn.hide()
+        root.addWidget(self.mic_btn, 0, Qt.AlignRight)
+
         self.device_line = QLabel("")
         self.device_line.setFont(f(10.0))
         self.device_line.setStyleSheet(f"color:{DIMMER};")
@@ -1035,9 +1276,25 @@ class Window(QWidget):
         self.mic.set_listening(True)
         self.mic_label.setText("بسمعك على طول")
         self.mic_note.setText("اتكلم عادي. لما تسكت هينفّذ، أو يسألك. دوس تاني تقفل.")
+        device = live_mod.saved_device()
+        if device is None:
+            # first press on this machine: measure every input and open the one with the
+            # most signal. A dead default device is what made an hour of his time useless.
+            self.mic_label.setText("بجرب المايكات…")
+            self.mic_note.setText("ثانية واحدة، بشوف أي مايك بيسمعك.")
+            QApplication.processEvents()
+            try:
+                rows = live_mod.probe_levels(0.6)
+                device = live_mod.best_device(rows)
+                name = next((r["name"] for r in rows if r["index"] == device), "")
+                if device is not None:
+                    live_mod.save_device(device, name)
+            except Exception:                            # noqa: BLE001
+                device = None
         try:
-            self.live = live_mod.LiveStream(self._on_utterance).start()
+            self.live = live_mod.LiveStream(self._on_utterance, device=device).start()
             self.device_line.show()
+            self.mic_btn.show()
             self._start_meter()
         except Exception as exc:                        # noqa: BLE001
             # a fallback that records four seconds without saying so is how a broken
@@ -1052,6 +1309,23 @@ class Window(QWidget):
                 self.mic_label.setText("بسمع من ملف")
                 self.mic_note.setText("مفيش مايك على الجهاز ده، فبسمع الملف اللي اتحطلي.")
                 self.start_listening()
+
+    def open_mic_dialog(self):
+        """Every microphone, its live level, and a recording he can hear back."""
+        was_live = getattr(self, "live", None) is not None
+        if was_live:
+            self.stop_live()
+        from . import live as live_mod
+        dlg = MicDialog(self, chosen=live_mod.saved_device(), on_pick=self._picked_mic)
+        self.mic_dialog = dlg
+        dlg.exec()
+        self.mic_dialog = None
+        if was_live:
+            self.start_live()
+
+    def _picked_mic(self, index: int, name: str):
+        self.device_line.setText(f"المايك: {name}")
+        self.device_line.show()
 
     def _start_meter(self):
         """Show the level the microphone is actually delivering, ten times a second.
@@ -1074,9 +1348,11 @@ class Window(QWidget):
         health = stream.health()
         level = float(health.get("level_dbfs", -120.0))
         bars = max(0, min(20, int((level + 60) / 3)))
+        # the number is what the device delivers, before the gain: a quiet microphone has
+        # to look quiet, otherwise the lift hides a device that is barely hearing him
         self.device_line.setText(
             f"المايك: {health.get('device') or 'الافتراضي'}   "
-            f"[{'#' * bars}{'.' * (20 - bars)}] {level:.0f} dB")
+            f"[{'#' * bars}{'.' * (20 - bars)}] {level:.0f} dB قبل التكبير")
         problem = health.get("problem") or ""
         self.mic.set_level(level)
         if problem:
@@ -1094,6 +1370,7 @@ class Window(QWidget):
         if getattr(self, "meter", None) is not None:
             self.meter.stop()
         self.device_line.hide()
+        self.mic_btn.hide()
         self.signal_line.hide()
         self.live = None
         if stream is not None:
@@ -1123,6 +1400,7 @@ class Window(QWidget):
             got = {"ok": False, "why": f"{type(exc).__name__}: {exc}", "heard": None}
         got["live"] = True
         got["endpoint_delay"] = utterance.endpoint_delay
+        got["level_dbfs"] = utterance.level_dbfs
         self.live_ready.emit(got)
 
     def _after_live(self, got: dict):
@@ -1174,6 +1452,21 @@ class Window(QWidget):
             self.heard_line.setToolTip(" | ".join(f"{k}: {v}s" for k, v in secs.items()))
         if not live:
             self.mic.set_listening(False)
+        # nothing that is not words gets as far as a question: «هه» and «III» are a
+        # microphone that is not hearing him, not a sentence he has to answer for
+        level = (got or {}).get("level_dbfs")
+        junk = ""
+        if (got or {}).get("ok"):
+            junk = ui_engine.junk_reason(transcript or words, level)
+        if junk:
+            self.heard_line.setText("مسمعتش حاجة")
+            self.mic_label.setText("مسمعتش حاجة")
+            self.mic_note.setText(junk)
+            if level is not None:
+                self.signal_line.setText(
+                    f"المستوى اللي وصلني: {float(level):.0f} dB قبل التكبير.")
+                self.signal_line.show()
+            return
         # the window knows one shape: what the recogniser heard. It never asks which
         # recogniser it was, and it never reads that engine's own report.
         heard = (got or {}).get("heard")

@@ -14,6 +14,7 @@ seconds between the last speech he produced and the moment the utterance is clos
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -143,6 +144,13 @@ class Utterance:
     end_s: float
     closed_at_s: float
     reason: str = "silence"          # silence | max | flush
+
+    @property
+    def level_dbfs(self) -> float:
+        """The peak of this sentence as the device delivered it, before any gain."""
+        audio = np.asarray(self.audio, dtype=np.float32)
+        peak = float(np.abs(audio).max()) if audio.size else 0.0
+        return round(20.0 * float(np.log10(peak)), 1) if peak > 0 else -120.0
 
     @property
     def seconds(self) -> float:
@@ -306,6 +314,78 @@ class Endpointer:
 
 # ------------------------------------------------------------------ audio io
 LAST_GOOD_DEVICE = None      # the last input index that proved it delivers sound
+
+
+def settings_path() -> str:
+    try:
+        from .paths import app_root
+        return os.path.join(app_root(), "mic.json")
+    except Exception:                                    # noqa: BLE001
+        return os.path.join(os.path.expanduser("~"), ".nyxel-mic.json")
+
+
+def saved_device() -> int | None:
+    """The microphone he picked, if he picked one and it still exists."""
+    try:
+        with open(settings_path(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        index = data.get("device_index")
+        return int(index) if index is not None else None
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def save_device(index, name: str = "") -> None:
+    try:
+        with open(settings_path(), "w", encoding="utf-8") as fh:
+            json.dump({"device_index": index, "name": name}, fh, ensure_ascii=True)
+    except Exception:                                    # noqa: BLE001
+        pass
+
+
+def probe_levels(seconds: float = 0.6, sd=None) -> list[dict]:
+    """What each input actually delivers, one at a time: index, name, peak dBFS.
+
+    A machine can have a headset, a webcam and a dock, and the Windows default can be the
+    one that hands back nothing. Measuring each is the only way to pick the one that hears.
+    """
+    if sd is None:
+        import sounddevice as sd
+    rows = []
+    for dev in input_devices(sd):
+        index = dev["index"]
+        row = {"index": index, "name": dev["name"], "default": dev["default"],
+               "dbfs": -120.0, "error": ""}
+        rate = pick_rate(sd, index)
+        if rate is None:
+            row["error"] = "مش بيقبل تسجيل"
+            rows.append(row)
+            continue
+        try:
+            data = sd.rec(int(rate * float(seconds)), samplerate=rate, channels=1,
+                          dtype="float32", device=index)
+            sd.wait()
+            audio = resample(np.asarray(data, dtype=np.float32).reshape(-1), rate)
+            peak = float(np.abs(audio).max()) if audio.size else 0.0
+            row["dbfs"] = round(20.0 * float(np.log10(peak)), 1) if peak > 0 else -120.0
+        except Exception as exc:                          # noqa: BLE001
+            row["error"] = f"{type(exc).__name__}"
+        rows.append(row)
+    return rows
+
+
+def best_device(rows: list[dict]) -> int | None:
+    """The input with the most signal, falling back to the Windows default, then None."""
+    live_rows = [r for r in rows if not r.get("error") and r["dbfs"] > -70.0]
+    if live_rows:
+        return int(max(live_rows, key=lambda r: r["dbfs"])["index"])
+    usable = [r for r in rows if not r.get("error")]
+    if usable:
+        for row in usable:
+            if row.get("default"):
+                return int(row["index"])
+        return int(usable[0]["index"])
+    return None
 
 
 def resample(audio: np.ndarray, src_rate: int, dst_rate: int = RATE) -> np.ndarray:
@@ -558,6 +638,11 @@ class LiveStream:
 
         self._sd = sd
         self.devices = input_devices(sd)
+        if self.device is None:
+            # his choice first, then whatever the machine reports as default, then the rest
+            chosen = saved_device()
+            if chosen is not None and any(d["index"] == chosen for d in self.devices):
+                self.device = chosen
         if self.device is not None:
             self._candidates = [self.device]
         else:
